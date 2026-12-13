@@ -60,7 +60,7 @@ Canonical terms: licenses/MIT.txt
 - buffer@6.0.3 — Feross Aboukhadijeh — https://github.com/feross/buffer
 - camera-controls@3.1.2 — Yomotsu — https://github.com/yomotsu/camera-controls#readme
 - cross-env@7.0.3 — Kent C. Dodds — https://github.com/kentcdodds/cross-env#readme
-- cross-spawn@7.0.6 — André Cruz — https://github.com/moxystudio/node-cross-spawn
+- cross-spawn@7.1.2 — André Cruz — https://github.com/moxystudio/node-cross-spawn
 - csstype@3.2.3 — Fredrik Nicol — https://github.com/frenic/csstype#readme
 - detect-gpu@5.0.70 — Tim van Scherpenzeel — https://github.com/pmndrs/detect-gpu#readme
 - fflate@0.6.11, 0.8.3 — Arjun Barrett — https://101arrowz.github.io/fflate
