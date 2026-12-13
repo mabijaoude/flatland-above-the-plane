@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { DimensionalState } from "../types";
+import { ClosedRoomExperiment } from "./experiment";
+import { regionAtPoint } from "./navigation";
+import { collisionRadius } from "./placement";
+import { FlatworldSimulation } from "./simulation";
+
+describe("Closed Room", () => {
+  it("hits the actual boundary and crosses only while off the plane", () => {
+    const sim = new FlatworldSimulation();
+    const rehearsal = new ClosedRoomExperiment(sim);
+    const status = rehearsal.status;
+    const actor = sim.residents[status.residentId];
+    const walls = structuredClone(sim.world.walls);
+    const portals = structuredClone(sim.world.portals);
+    const room = sim.world.buildings.find((venue) => venue.id === sim.world.sealedRoomId)!;
+    const edge = room.center.z - room.size.z / 2;
+    const run = (steps: number) => { for (let tick = 0; tick < steps; tick++) rehearsal.step(); };
+
+    expect(actor.name).toBe("Soren Abbott");
+    expect(actor.position).toEqual(room.center);
+    expect(actor.routeStatus).toBe("blocked");
+    expect(rehearsal.act("return").ok).toBe(false);
+    expect(rehearsal.act("walk").ok).toBe(true);
+    run(15);
+    expect(actor.position.z).toBeLessThan(room.center.z);
+    expect(actor.position.z).toBeGreaterThan(edge + collisionRadius(actor));
+    run(45);
+    expect(status.stage).toBe("blocked");
+    expect(actor.position.z - edge).toBeGreaterThanOrEqual(collisionRadius(actor));
+    expect(actor.position.z - edge).toBeLessThan(collisionRadius(actor) + 0.2);
+    const stoppedAt = { ...actor.position };
+    expect(sim.paused).toBe(true);
+    const pausedTick = sim.tick;
+
+    expect(rehearsal.act("lift").ok).toBe(true);
+    run(18);
+    expect(actor.altitude).toBeGreaterThan(0);
+    expect(actor.altitude).toBeLessThan(6);
+    expect(actor.dimensionalState).toBe(DimensionalState.BeingLifted);
+    run(30);
+    expect(status.stage).toBe("above");
+    expect(actor.position).toEqual(stoppedAt);
+    expect(rehearsal.act("cross").ok).toBe(true);
+    run(24);
+    expect(actor.position.z).toBeLessThan(edge);
+    expect(actor.position.z).toBeGreaterThan(status.target.z);
+    expect(actor.altitude).toBe(6);
+    expect(actor.dimensionalState).toBe(DimensionalState.OffPlane);
+    run(24);
+    expect(status.stage).toBe("across");
+    expect(actor.position).toEqual(status.target);
+    expect(rehearsal.act("return").ok).toBe(true);
+    expect(rehearsal.act("return").ok).toBe(false);
+    run(25);
+    expect(status.stage).toBe("returning");
+    expect(actor.altitude).toBeGreaterThan(0);
+    expect(actor.altitude).toBeLessThan(6);
+    run(30);
+    expect(status).toMatchObject({ stage: "outside", boundaryUnchanged: true, planarRoute: false });
+    expect(actor.dimensionalState).toBe(DimensionalState.OnPlane);
+    expect(actor.altitude).toBe(0);
+    expect(actor.routeStatus).toBe("routing");
+    expect(regionAtPoint(sim.world, actor.position)).toBe(0);
+    expect(sim.world.walls).toEqual(walls);
+    expect(sim.world.portals).toEqual(portals);
+    expect(sim.tick).toBe(pausedTick);
+  });
+
+  it("refuses to report success when the geometry changes during descent", () => {
+    const sim = new FlatworldSimulation();
+    const rehearsal = new ClosedRoomExperiment(sim);
+    const { origin } = rehearsal.status;
+    rehearsal.act("lift", true);
+    rehearsal.step(0.2);
+    rehearsal.act("cross", true);
+    rehearsal.step(0.2);
+    rehearsal.act("return", true);
+    expect(rehearsal.status.stage).toBe("returning");
+    sim.cutAt({ x: origin.x, z: origin.z - 6 });
+    rehearsal.step(0.2);
+    expect(rehearsal.status).toMatchObject({ stage: "error", boundaryUnchanged: false, planarRoute: true });
+  });
+});

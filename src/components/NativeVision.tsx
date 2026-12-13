@@ -79,7 +79,7 @@ export function NativeVision({
     if (element.width !== pixelWidth) element.width = pixelWidth;
     if (element.height !== pixelHeight) element.height = pixelHeight;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.fillStyle = "#11140f";
+    context.fillStyle = "#101c26";
     context.fillRect(0, 0, width, height);
     const offset = selectedId * snapshot.stride;
     const origin = { x: snapshot.data[offset], z: snapshot.data[offset + 1] };
@@ -92,11 +92,6 @@ export function NativeVision({
       let distance = 62;
       for (const wall of world.walls) distance = Math.min(distance, raySegmentDistance(origin, direction, wall, 62));
       wallDistances[index] = distance;
-      const x = index / rays * width;
-      const brightness = 0.25 + (1 - distance / 62) * 0.72;
-      context.fillStyle = `rgba(226, 199, 126, ${brightness})`;
-      const lineHeight = 10 + (1 - distance / 62) * height * 0.62;
-      context.fillRect(x, height / 2 - lineHeight / 2, Math.ceil(width / rays) + 1, lineHeight);
     }
 
     const visibleResidents = new Map<number, ResidentStatic>();
@@ -124,7 +119,18 @@ export function NativeVision({
       bodies,
       occluderDistances: wallDistances
     });
-    const rayWidth = Math.ceil(width / rays) + 1;
+    // Draw one surface per ray. A distant wall must not show above or below
+    // the distance cue of a nearer citizen on the same line of sight.
+    const rayWidth = width / rays;
+    for (let index = 0; index < rays; index += 1) {
+      const distance = wallDistances[index];
+      if (residentHits[index] || distance === 62) continue;
+      const x = index / rays * width;
+      const brightness = 0.25 + (1 - distance / 62) * 0.72;
+      context.fillStyle = `rgba(226, 199, 126, ${brightness})`;
+      const lineHeight = 10 + (1 - distance / 62) * height * 0.62;
+      context.fillRect(x, height / 2 - lineHeight / 2, rayWidth, lineHeight);
+    }
     const segmentHeight = (hit: NativeVisionRayHit) => {
       const closeness = Math.max(0, 1 - hit.distance / NATIVE_VISION_RESIDENT_RANGE);
       return Math.min(height * 0.56, Math.max(54, height * (0.2 + closeness * 0.34)));
@@ -180,7 +186,7 @@ export function NativeVision({
       <header className="native-vision__toolbar">
         <div className="native-vision__caption">
           <p>Strict native vision</p>
-          <span>No above. No overview. Shapes widen as they approach; walls hide what lies beyond.</span>
+          <span>Nearby shapes look wider. A wall hides everything behind it.</span>
         </div>
         <nav className="native-vision__view-switcher" aria-label="Choose another citizen view">
           <span>Change view</span>
@@ -190,6 +196,10 @@ export function NativeVision({
         </nav>
       </header>
       <canvas ref={canvas} />
+      <details className="native-key">
+        <summary>How to read this view</summary>
+        <p>A Flatlander sees a line of directions. Across the screen, each ray stops at the first edge it meets. Gold marks a wall, other colours mark citizens. Brighter, thicker bands help you judge distance. Their height is a display cue. No citizen sees above the plane.</p>
+      </details>
     </section>
   );
 }

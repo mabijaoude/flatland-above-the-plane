@@ -21,6 +21,7 @@ import {
 } from "../types";
 import { distanceToSegment, nearestWall, wallCollision } from "./geometry";
 import { findPath } from "./navigation";
+import { collisionRadius, freeInteriorPoint, landingIssue } from "./placement";
 import { createOpeningAt, EDITABLE_OPENING_WIDTH, repairBoundaryTopology } from "./topology";
 import { buildWorld } from "./world";
 
@@ -58,10 +59,12 @@ type ResidentState = SavedResidentV2 & {
   playerBlockedSeconds: number;
   routeWorkerStop: number;
   blockedEventSent: boolean;
+  ascent?: { altitude: number; elapsed: number; duration: number };
   descent?: {
     startAltitude: number;
     elapsed: number;
     duration: number;
+    venueName?: string;
   };
 };
 
@@ -85,7 +88,6 @@ const NATIVE_TURN_SPEED = Math.PI * 0.75;
 const PLAYER_INPUT_TIMEOUT_TICKS = 30;
 const MAX_ACTIVE_RESIDENTS = 24;
 const ARRIVAL_DISTANCE = 0.15;
-const OUTLINE_SCALE = 1.09;
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
@@ -104,10 +106,6 @@ function moveToward(current: number, target: number, maximumDelta: number) {
 
 function copyNeeds(needs: ResidentNeeds): ResidentNeeds {
   return { rest: needs.rest, nourishment: needs.nourishment, belonging: needs.belonging, purpose: needs.purpose };
-}
-
-function collisionRadius(resident: Pick<ResidentStatic, "radius">) {
-  return resident.radius * OUTLINE_SCALE;
 }
 
 function normalize(vector: Vec2): Vec2 {
@@ -133,7 +131,7 @@ export class FlatworldSimulation {
   private portalQueues = new Map<number, number[]>();
   private portalLeases = new Map<number, { residentId: number; grantedTick: number; expiresTick: number }>();
   private timeScaleBeforeControl = 1;
-  private completedDrops: Array<{ residentId: number; message: string }> = [];
+  private completedDrops: Array<{ residentId: number; ok: boolean; message: string }> = [];
   private topologyUndo?: {
     walls: WorldStatic["walls"];
     portals: WorldStatic["portals"];
@@ -143,9 +141,15 @@ export class FlatworldSimulation {
     this.initialize(seed);
   }
 
-  initialize(seed: number) {
+  initialize(seed: number, staging?: { name: string; venueKind: Venue["kind"] }) {
     const built = buildWorld(seed);
     this.world = built.world;
+    if (staging) {
+      const actor = built.residents.find((resident) => resident.name === staging.name);
+      const venue = this.world.buildings.find((building) => building.kind === staging.venueKind);
+      if (!actor || !venue) throw new Error("Could not prepare this experiment in the current town.");
+      built.spawnPoints[actor.id] = { ...venue.center };
+    }
     this.tick = 0;
     this.timeMinutes = 8 * 60 + 20;
     this.day = 1;
@@ -535,9 +539,8 @@ export class FlatworldSimulation {
   }
 
   step(dt = 1 / 30) {
-    // A return to the plane is physical screen time, not accelerated town time.
-    // It therefore continues while the town clock is paused and at every time scale.
-    this.stepDescents(dt);
+    // Observer motion uses screen time, even when the town clock is paused.
+    this.stepFlights(dt);
     if (this.paused) return;
     let remaining = dt * this.timeScale;
     while (remaining > 0.000001) {
@@ -547,16 +550,40 @@ export class FlatworldSimulation {
     }
   }
 
-  private stepDescents(dt: number) {
+  private stepFlights(dt: number) {
     for (const resident of this.residents) {
+      const ascent = resident.ascent;
+      if (ascent && resident.dimensionalState === DimensionalState.BeingLifted) {
+        ascent.elapsed = Math.min(ascent.duration, ascent.elapsed + dt);
+        const t = ascent.elapsed / ascent.duration;
+        resident.altitude = ascent.altitude * t * t * (3 - 2 * t);
+        if (t === 1) {
+          resident.ascent = undefined;
+          resident.dimensionalState = DimensionalState.OffPlane;
+        }
+      }
       const descent = resident.descent;
       if (!descent || resident.dimensionalState !== DimensionalState.BeingReinserted) continue;
       descent.elapsed = Math.min(descent.duration, descent.elapsed + dt);
       const progress = descent.elapsed / descent.duration;
       resident.altitude = descent.startAltitude * (1 - progress * progress);
       if (progress < 1) continue;
+      // A moving citizen or a new boundary can occupy the spot during the fall.
+      const issue = landingIssue(this.world, this.residents, resident, resident.position);
+      if (issue) {
+        resident.altitude = descent.startAltitude;
+        resident.descent = undefined;
+        resident.dimensionalState = DimensionalState.OffPlane;
+        resident.intent = "Waiting for a clear landing";
+        resident.destinationName = "Above the plane";
+        this.completedDrops.push({ residentId: resident.id, ok: false, message: issue });
+        continue;
+      }
       const response = this.completeReinsert(resident, resident.position);
-      this.completedDrops.push({ residentId: resident.id, message: response.message });
+      const message = descent.venueName
+        ? `Clear spot inside ${descent.venueName}. ${response.message}`
+        : response.message;
+      this.completedDrops.push({ residentId: resident.id, ok: true, message });
     }
   }
 
@@ -1047,14 +1074,21 @@ export class FlatworldSimulation {
     return { ok: true, message: "The latest plane change has been undone." };
   }
 
-  lift(residentId: number): { ok: boolean; message: string } {
+  lift(residentId: number, rise?: { altitude: number; duration: number }): { ok: boolean; message: string } {
     const resident = this.residents[residentId];
     if (!resident || resident.dimensionalState !== DimensionalState.OnPlane) return { ok: false, message: "That citizen cannot be lifted now." };
     this.releaseReservation(resident);
-    resident.dimensionalState = DimensionalState.OffPlane;
+    resident.dimensionalState = rise ? DimensionalState.BeingLifted : DimensionalState.OffPlane;
+    resident.ascent = rise ? { ...rise, elapsed: 0 } : undefined;
     resident.descent = undefined;
-    resident.altitude = 5;
+    resident.altitude = rise ? 0 : 5;
     resident.velocity = { x: 0, z: 0 };
+    resident.blockedReason = null;
+    resident.waitingForResidentId = null;
+    resident.waitSeconds = 0;
+    resident.route = [];
+    resident.routeIndex = 0;
+    resident.routeStartDistance = 0;
     resident.action = "Stranded";
     resident.routeStatus = "idle";
     resident.motionState = "idle";
@@ -1081,11 +1115,15 @@ export class FlatworldSimulation {
     if (resident?.dimensionalState === DimensionalState.OffPlane) resident.rotation += radians;
   }
 
-  drop(residentId: number, target?: Vec2, reducedMotion = false): { ok: boolean; message: string } {
+  drop(residentId: number, target?: Vec2, reducedMotion = false, venueId?: number): { ok: boolean; message: string } {
     const resident = this.residents[residentId];
     if (!resident || resident.dimensionalState !== DimensionalState.OffPlane) return { ok: false, message: "Lift a citizen before dropping them." };
-    const landing = target ?? resident.position;
-    if (wallCollision(landing, collisionRadius(resident), this.world.walls)) return { ok: false, message: "Move clear of the boundary before dropping this citizen." };
+    const venue = venueId === undefined ? undefined : this.venue(venueId);
+    if (venueId !== undefined && !venue) return { ok: false, message: "Choose an existing building." };
+    const landing = venue ? freeInteriorPoint(this.world, this.residents, resident, venue) : target ?? resident.position;
+    if (!landing) return { ok: false, message: "No clear spot was found inside. Choose another landing." };
+    const issue = landingIssue(this.world, this.residents, resident, landing);
+    if (issue) return { ok: false, message: issue };
     const startAltitude = Math.max(1.5, resident.altitude);
     resident.position = { ...landing };
     resident.dimensionalState = DimensionalState.BeingReinserted;
@@ -1095,6 +1133,7 @@ export class FlatworldSimulation {
     resident.descent = {
       startAltitude,
       elapsed: 0,
+      venueName: venue?.shortName,
       duration: reducedMotion ? 0.18 : clamp(0.85 + Math.sqrt(startAltitude) * 0.25, 1.1, 1.8)
     };
     this.emit("dimensional", `${resident.name} is released and begins falling back toward the plane.`, [residentId], resident.position);
@@ -1104,12 +1143,14 @@ export class FlatworldSimulation {
   reinsert(residentId: number, target: Vec2): { ok: boolean; message: string } {
     const resident = this.residents[residentId];
     if (!resident || resident.dimensionalState !== DimensionalState.OffPlane) return { ok: false, message: "Lift a citizen before choosing a destination." };
-    if (wallCollision(target, collisionRadius(resident), this.world.walls)) return { ok: false, message: "The destination overlaps a planar boundary." };
+    const issue = landingIssue(this.world, this.residents, resident, target);
+    if (issue) return { ok: false, message: issue };
     return this.completeReinsert(resident, target);
   }
 
   private completeReinsert(resident: ResidentState, target: Vec2): { ok: boolean; message: string } {
     resident.position = { ...target };
+    resident.lastClearPosition = { ...target };
     resident.altitude = 0;
     resident.dimensionalState = DimensionalState.OnPlane;
     resident.descent = undefined;

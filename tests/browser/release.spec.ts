@@ -3,17 +3,17 @@ import { expect, test, type Page } from "@playwright/test";
 async function explore(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore freely", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "See Flatland from above." })).not.toBeVisible();
+  await expect(page.getByRole("heading", { name: /Above the Plane/ })).not.toBeVisible();
 }
 
 test("welcome contains keyboard focus and the full book opens directly", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Take the 90-second tour" }).focus();
+  await page.getByRole("link", { name: "View source" }).focus();
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Flatland", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Read the book", exact: true })).toBeFocused();
   await page.keyboard.press("Shift+Tab");
-  await expect(page.getByRole("button", { name: "Take the 90-second tour" })).toBeFocused();
-  await page.getByRole("button", { name: "Flatland", exact: true }).click();
+  await expect(page.getByRole("link", { name: "View source" })).toBeFocused();
+  await page.getByRole("button", { name: "Read the book", exact: true }).click();
   const book = page.frameLocator("iframe");
   await expect(book.locator("#pg-header")).toBeVisible();
   await expect(book.locator("#pg-footer")).toBeAttached();

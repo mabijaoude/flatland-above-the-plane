@@ -9,6 +9,7 @@ const OPEN_UNIVERSITY_URL = "https://www.open.ac.uk/blogs/MathEd/index.php/2022/
 type AdaptationContextProps = {
   onClose: () => void;
   onReadBook: (chapter?: BookChapterId) => void;
+  onStudy?: () => void;
 };
 
 function focusableElements(container: HTMLElement | null) {
@@ -17,7 +18,7 @@ function focusableElements(container: HTMLElement | null) {
   ) ?? [])].filter((element) => !element.hasAttribute("disabled") && !element.hasAttribute("inert"));
 }
 
-export function AdaptationContext({ onClose, onReadBook }: AdaptationContextProps) {
+export function AdaptationContext({ onClose, onReadBook, onStudy }: AdaptationContextProps) {
   const dialog = useRef<HTMLElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
 
@@ -84,16 +85,55 @@ export function AdaptationContext({ onClose, onReadBook }: AdaptationContextProp
         </div>
 
         <p className="adaptation-context__lead">
-          This project makes one geometric idea from Edwin A. Abbott's <cite>Flatland</cite> playable:
-          an enclosure sealed to a 2D resident can be entered or exited through a third spatial dimension.
-          It explores this analogy, not the novel's Victorian social order.
+          In 1884 Edwin A. Abbott published <cite>Flatland</cite> under the name A. Square.
+          The narrator knows exactly who belongs where in his society. Then a stranger appears
+          in a locked room, and the Square has to reconsider what he knows about space.
         </p>
+
+        <div className="adaptation-context__grid">
+          <section>
+            <h3>Where it appears in the book</h3>
+            <div className="source-passage">
+              <p className="source-passage__label"><span>Section 17</span><strong>Cupboard demonstration</strong></p>
+              <p>
+                The Sphere enters a locked cupboard while “the doors … remain unmoved,” removes a tablet,
+                and later lifts the Square out of the plane. The Closed Room combines those two moments into a new experiment.
+              </p>
+              <button type="button" onClick={() => onReadBook("chap17")}>Read section 17 <ArrowRight aria-hidden="true" /></button>
+            </div>
+            <div className="source-passage">
+              <p className="source-passage__label"><span>Section 19</span><strong>Fourth-dimension argument</strong></p>
+              <p>
+                The Square asks whether higher-dimensional beings could enter closed rooms “without the opening of
+                doors or windows.” The Sphere says only that such appearances are reported and disputed.
+                The book presents the 4D case as conjecture, not a demonstrated event.
+              </p>
+              <button type="button" onClick={() => onReadBook("chap19")}>Read section 19 <ArrowRight aria-hidden="true" /></button>
+            </div>
+          </section>
+
+          <section>
+            <h3>The book's historical setting</h3>
+            <p>
+              Victorian Britain was debating who should have access to education. In Flatland, men’s rank is
+              written into the shape of their bodies. Women, drawn as straight lines, are denied the education
+              that might challenge the Square’s account of their abilities.
+            </p>
+            <p>
+              Some contemporary readers objected to the portrayal of women. The revised preface concedes that the
+              Square identified “perhaps too closely” with the views of his society. The uncomfortable question
+              carries into the geometry. Why does the Sphere, having overturned the Square’s certainties,
+              refuse to question his own? Read
+              <a href={OPEN_UNIVERSITY_URL} target="_blank" rel="noreferrer"> Xiang Fu’s essay for the Open University <ExternalLink aria-hidden="true" /></a>.
+            </p>
+          </section>
+        </div>
 
         <section className="dimensional-demonstration" aria-labelledby="dimensional-demonstration-title">
           <div className="dimensional-demonstration__heading">
             <p className="eyebrow">What the simulation demonstrates</p>
             <h3 id="dimensional-demonstration-title">The same enclosure, different degrees of freedom</h3>
-            <p>The boundary stays fixed; only the available motion changes.</p>
+            <p>The boundary stays fixed. What changes is who can move in which direction.</p>
           </div>
           <div className="dimension-stage dimension-stage--plane">
             <span className="dimension-stage__badge">2D</span>
@@ -124,8 +164,9 @@ export function AdaptationContext({ onClose, onReadBook }: AdaptationContextProp
             <p>
               We move through three spatial dimensions. By analogy, a hypothetical four-dimensional visitor could use
               another spatial dimension to enter or leave a sealed three-dimensional enclosure without crossing its surface.
-              The application does not simulate 4D geometry, and this geometric analogy is not evidence that such visitors exist.
+              The study compares mathematical cross-sections. They are not evidence that such visitors exist.
             </p>
+            {onStudy && <button type="button" className="study-link" onClick={onStudy}>Explore the 4D analogy <ArrowRight /></button>}
           </div>
         </aside>
 
@@ -133,47 +174,9 @@ export function AdaptationContext({ onClose, onReadBook }: AdaptationContextProp
           <h3 id="model-scope-title">What this simulation models</h3>
           <div>
             <p><strong>Playable</strong><span>A 2D resident can be lifted into 3D and returned across a boundary.</span></p>
-            <p><strong>Analogy only</strong><span>The corresponding 3D-to-4D case is described, not simulated.</span></p>
+            <p><strong>Analogy only</strong><span>We can draw a 3D slice of a hypothetical 4D body. Travel in a fourth direction is not simulated.</span></p>
           </div>
         </section>
-
-        <div className="adaptation-context__grid">
-          <section>
-            <h3>Where it appears in the book</h3>
-            <div className="source-passage">
-              <p className="source-passage__label"><span>Section 17</span><strong>Cupboard demonstration</strong></p>
-              <p>
-                The Sphere enters a locked cupboard while “the doors … remain unmoved,” removes a tablet,
-                and later lifts the Square out of the plane. This is the direct source for the playable interaction.
-              </p>
-              <button type="button" onClick={() => onReadBook("chap17")}>Read section 17 <ArrowRight aria-hidden="true" /></button>
-            </div>
-            <div className="source-passage">
-              <p className="source-passage__label"><span>Section 19</span><strong>Fourth-dimension argument</strong></p>
-              <p>
-                The Square asks whether higher-dimensional beings could enter closed rooms “without the opening of
-                doors or windows.” The Sphere says only that such appearances are reported and disputed.
-                The book presents the 4D case as conjecture, not a demonstrated event.
-              </p>
-              <button type="button" onClick={() => onReadBook("chap19")}>Read section 19 <ArrowRight aria-hidden="true" /></button>
-            </div>
-          </section>
-
-          <section>
-            <h3>The book's historical setting</h3>
-            <p>
-              <cite>Flatland</cite> represents women as straight lines. Male social class is encoded through polygonal form,
-              regularity, and number of sides. The revised preface addresses criticism of this portrayal: it says the Square
-              later modified his views about women and the lower classes and had identified himself “perhaps too closely”
-              with views generally accepted in Flatland.
-            </p>
-            <p>
-              That is the source text's own framing. Readers can judge the book and its satire for themselves; the
-              <a href={OPEN_UNIVERSITY_URL} target="_blank" rel="noreferrer"> Open University overview <ExternalLink aria-hidden="true" /></a>
-              gives additional historical context.
-            </p>
-          </section>
-        </div>
 
         <section className="adaptation-context__choices" aria-labelledby="project-choices-title">
           <h3 id="project-choices-title">Project choices</h3>

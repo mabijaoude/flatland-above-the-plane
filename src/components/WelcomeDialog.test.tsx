@@ -10,6 +10,8 @@ function renderWelcome(hasSavedTown = false) {
       onStartNewTown={vi.fn()}
       onStartGuidedTour={vi.fn()}
       onReadBook={vi.fn()}
+      onStudy={vi.fn()}
+      onExperiment={vi.fn()}
       onOpenAnalogy={vi.fn()}
     />
   );
@@ -19,9 +21,11 @@ describe("WelcomeDialog", () => {
   it("keeps exploration and the guided tour primary while linking the book and analogy in context", () => {
     const html = renderWelcome();
 
-    expect(html).toContain("See Flatland from above.");
-    expect(html).toContain("takes inspiration from Edwin A. Abbott");
-    expect(html).toContain("Read more about this analogy");
+    expect(html).toContain("Above the Plane");
+    expect(html).toContain("Inspired by Edwin A. Abbott");
+    expect(html).toContain("The 4D analogy");
+    expect(html).toContain("Try the Closed Room");
+    expect(html).toContain("Read the book");
     expect(html).toContain("Explore freely");
     expect(html).toContain("Take the 90-second tour");
     expect(html).not.toContain("Read the complete book");

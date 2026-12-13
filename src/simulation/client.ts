@@ -14,6 +14,7 @@ export type SimulationClientOptions = {
   workerFactory?: () => Worker;
   startupTimeoutMs?: number;
   seed?: number;
+  experiment?: boolean;
 };
 
 const DEFAULT_STARTUP_TIMEOUT_MS = 8000;
@@ -23,6 +24,7 @@ export class SimulationClient {
   private readonly workerFactory: () => Worker;
   private readonly startupTimeoutMs: number;
   private readonly seed: number;
+  private readonly experiment: boolean;
   private listeners = new Set<Listener>();
   private lifecycleListeners = new Set<LifecycleListener>();
   private saveRequests = new Map<number, { resolve: (save: WorldSaveV3) => void; reject: (error: Error) => void; timeout: number }>();
@@ -36,6 +38,7 @@ export class SimulationClient {
     this.workerFactory = options.workerFactory ?? (() => new Worker(new URL("./simulation.worker.ts", import.meta.url), { type: "module" }));
     this.startupTimeoutMs = options.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
     this.seed = options.seed ?? 1884;
+    this.experiment = options.experiment ?? false;
     this.startWorker();
   }
 
@@ -86,7 +89,7 @@ export class SimulationClient {
       this.fail(worker, "startup-timeout", `The town did not finish starting within ${Math.round(this.startupTimeoutMs / 1000)} seconds.`);
     }, this.startupTimeoutMs);
     try {
-      worker.postMessage({ type: "initialize", seed: this.seed } satisfies SimCommand);
+      worker.postMessage({ type: "initialize", seed: this.seed, ...(this.experiment && { experiment: true }) } satisfies SimCommand);
     } catch (error) {
       this.fail(
         worker,
@@ -166,6 +169,7 @@ export class SimulationClient {
   }
 
   requestSave(): Promise<WorldSaveV3> {
+    if (this.experiment) return Promise.reject(new Error("The Closed Room experiment is temporary and cannot replace your town."));
     const requestId = this.nextRequestId();
     return new Promise((resolve, reject) => {
       const timeout = globalThis.setTimeout(() => {
