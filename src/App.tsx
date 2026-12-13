@@ -6,6 +6,7 @@ import {
   Clock3,
   Info,
   Maximize2,
+  Layers, Pause, Play, MapPin,
   Menu,
   Minimize2,
   RefreshCcw,
@@ -24,6 +25,7 @@ import {
   type ResidentTelemetry,
   type SimEvent,
   type Vec2,
+  type Venue,
   type WorkerMessage,
   type WorldStatic
 } from "./types";
@@ -58,6 +60,11 @@ import type { BoundaryEditAction } from "./components/boundaryEditing";
 import { DesktopCommandBar, type DesktopCommand } from "./components/DesktopCommandBar";
 import { desktopCitizenInputMode } from "./components/controlNavigation";
 import { WelcomeDialog } from "./components/WelcomeDialog";
+
+import { BuildingInspector } from "./components/BuildingInspector";
+import { Seal } from "./components/Seal";
+import { DimensionalStudy } from "./components/DimensionalStudy";
+import { ClosedRoom } from "./components/ClosedRoom";
 
 function timeLabel(minutes: number) {
   const hour = Math.floor(minutes / 60) % 24;
@@ -116,18 +123,29 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<Extract<WorkerMessage, { type: "snapshot" }> & { data: Float32Array }>();
   const [experience, dispatch] = useReducer(experienceReducer, initialExperienceState);
   const [notice, setNotice] = useState("");
-  const [guideMoment, setGuideMoment] = useState<"select" | null>(null);
   const [paused, setPaused] = useState(false);
   const [timeScale, setTimeScale] = useState(1);
   const [frameSignal, setFrameSignal] = useState(0);
   const [resetSignal, setResetSignal] = useState(0);
   const [restorePoseSignal, setRestorePoseSignal] = useState(0);
   const [restorePose, setRestorePose] = useState<CameraPoseSave>();
-  const [pendingWorldTarget, setPendingWorldTarget] = useState<Vec2>();
+  const [venueFocus, setVenueFocus] = useState<{ center: Vec2; signal: number }>();
+  const [destination, setDestination] = useState("");
+  const pendingInterior = useRef<Venue | undefined>(undefined);
+  const [landedAt, setLandedAt] = useState<Venue>();
   const [undoAvailable, setUndoAvailable] = useState(false);
   const [mobileSheetSize, setMobileSheetSize] = useState<"collapsed" | "expanded">("expanded");
   const [creatorError, setCreatorError] = useState<string>();
   const [creatorPending, setCreatorPending] = useState(false);
+  const [experiment, setExperiment] = useState(false);
+  const [revisiting, setRevisiting] = useState(false);
+  const atTitle = experience.introActive || revisiting;
+  const returnToTown = useCallback(() => {
+    setRevisiting(false);
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".title-link")?.focus());
+  }, []);
+  const [storageProtected, setStorageProtected] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string>();
   const [saveDirty, setSaveDirty] = useState(false);
   const [bookStartChapter, setBookStartChapter] = useState<BookChapterId>();
@@ -166,6 +184,7 @@ export default function App() {
   const tourDirtyBefore = useRef(false);
   const guidedUndoRestoreDirty = useRef<boolean | undefined>(undefined);
   const autoSaveInFlight = useRef(false);
+  const clearingTown = useRef(false);
   const startupApplied = useRef(false);
   const touchFirstLayout = useTouchFirstLayout();
   const reducedMotion = useReducedMotion();
@@ -189,9 +208,26 @@ export default function App() {
   const gazetteOpen = overlay === "gazette";
   const overflowOpen = overlay === "town";
   const peopleOpen = overlay === "people";
+  const roomsOpen = overlay === "rooms";
   const helpOpen = overlay === "help";
   const bookOpen = overlay === "book";
   const aboutOpen = overlay === "about";
+  const studyOpen = overlay === "study";
+  const openStudy = () => dispatch({ type: "set-overlay", overlay: "study" });
+  const beginExperiment = () => {
+    dispatch({ type: "set-overlay", overlay: "none" });
+    setNotice("");
+    setExperiment(true);
+  };
+  const leaveExperiment = useCallback(() => {
+    setExperiment(false);
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>("#flatworld-intro-primary, .experiment-action")?.focus());
+  }, []);
+  // Keep both the live town and its camera mounted. The rehearsal owns its own worker.
+  useEffect(() => {
+    if (!startupReady || simulationLifecycle.status !== "ready") return;
+    client.send({ type: "set-clock", paused: experiment || atTitle || paused });
+  }, [client, experiment, atTitle, paused, simulationLifecycle.status, startupReady]);
   const setOverflowOpen = useCallback((next: boolean | ((open: boolean) => boolean)) => {
     const open = typeof next === "function" ? next(overflowOpen) : next;
     dispatch({ type: "set-overlay", overlay: open ? "town" : "none" });
@@ -308,7 +344,7 @@ export default function App() {
       else if (message.type === "residents-changed") setResidents(message.residents);
       else if (message.type === "events") setEvents(message.events);
       else if (message.type === "command-result") {
-        setNotice(message.message);
+        setNotice(message.ok && ["lift", "begin-resident-control"].includes(message.command) ? "" : message.message);
         if (message.ok && ["create-resident", "lift", "drop", "reinsert", "cut-at", "seal-at", "reset-plane", "undo-intervention"].includes(message.command)) {
           setSaveDirty(true);
         }
@@ -349,8 +385,11 @@ export default function App() {
         }
         if (message.command === "drop") {
           setDropPending(false);
-          if (message.ok) carryOrigin.current = undefined;
-          else setReleaseAfterDrop(undefined);
+          if (message.ok) {
+            carryOrigin.current = undefined;
+            if (pendingInterior.current) setLandedAt(pendingInterior.current);
+          } else setReleaseAfterDrop(undefined);
+          pendingInterior.current = undefined;
         }
         if (message.command === "reinsert") {
           if (message.ok) carryOrigin.current = undefined;
@@ -503,9 +542,8 @@ export default function App() {
     if (controlledId !== null) releaseWorkerControl(controlledId);
     dispatch({ type: "follow", residentId });
     if (touchControlsEnabled) dispatch({ type: "select", residentId: null });
-    const resident = residents[residentId];
-    if (resident && !touchControlsEnabled) setNotice(`${resident.name} remains autonomous while the camera follows their routine.`);
-  }, [controlledId, releaseWorkerControl, residents, touchControlsEnabled]);
+    setNotice("");
+  }, [controlledId, releaseWorkerControl, touchControlsEnabled]);
 
   const stopFollowing = useCallback(() => {
     dispatch({ type: "stop-follow" });
@@ -522,7 +560,6 @@ export default function App() {
       releaseControl("survey");
       return;
     }
-    setGuideMoment(null);
     dispatch({ type: "set-mode", mode: nextMode });
   }, [carriedId, controlledId, releaseControl, setOverflowOpen]);
 
@@ -544,11 +581,24 @@ export default function App() {
   }, [carriedId, controlledId, planeToolsOpen, switchMode]);
 
   const openPeopleDirectory = useCallback(() => {
-    setPendingWorldTarget(undefined);
-    setGuideMoment(null);
+    setNotice("");
     if (mode === "intervene") dispatch({ type: "set-mode", mode: "explore" });
     dispatch({ type: "set-overlay", overlay: "people" });
   }, [mode]);
+
+  const inspectBuilding = useCallback((venue: Venue) => {
+    dispatch({ type: "set-mode", mode: "explore" });
+    dispatch({ type: "select", residentId: null });
+    dispatch({ type: "set-overlay", overlay: "rooms" });
+    setDestination("venue-" + venue.id);
+    setVenueFocus(last => ({ center: venue.center, signal: (last?.signal ?? 0) + 1 }));
+  }, []);
+  useEffect(() => {
+    if (!landedAt || controlledId !== null || carriedId !== null) return;
+    inspectBuilding(landedAt);
+    setLandedAt(undefined);
+    setNotice("");
+  }, [landedAt, controlledId, carriedId, inspectBuilding]);
 
   const liftResident = useCallback((residentId: number) => {
     const currentSnapshot = snapshotRef.current;
@@ -572,18 +622,16 @@ export default function App() {
 
   const frameTown = useCallback(() => {
     if (mode !== "explore") return;
-    if (experience.introActive) setGuideMoment("select");
     dispatch({ type: "frame-town" });
     setFrameSignal((signal) => signal + 1);
     setNotice("The complete town resolves into an engraved survey plate.");
-  }, [experience.introActive, mode]);
+  }, [mode]);
 
   const toggleProjection = useCallback(() => {
     if (mode !== "explore") return;
-    if (experience.introActive) setGuideMoment("select");
     dispatch({ type: "set-projection", projection: experience.projection === "perspective" ? "orthographic" : "perspective" });
     if (camera === "framed") dispatch({ type: "set-camera", cameraMode: "survey" });
-  }, [camera, experience.introActive, experience.projection, mode]);
+  }, [camera, experience.projection, mode]);
 
   const closeNative = useCallback(() => {
     if (controlledId !== null) dispatch({ type: "set-camera", cameraMode: "chase" });
@@ -598,7 +646,7 @@ export default function App() {
     setResetSignal((signal) => signal + 1);
   }, [camera]);
 
-  const beginDrop = useCallback((target?: Vec2, releaseTo?: "survey" | "follow") => {
+  const beginDrop = useCallback((target?: Vec2, releaseTo?: "survey" | "follow", venue?: Venue) => {
     const pose = carriedPose.current;
     if (fallInProgress) return;
     if (carriedId === null || !pose || pose.residentId !== carriedId) {
@@ -608,7 +656,8 @@ export default function App() {
     carryTouchInput.current = { x: 0, z: 0, altitude: 0, fast: false };
     setDropPending(true);
     if (releaseTo) setReleaseAfterDrop({ residentId: carriedId, to: releaseTo });
-    client.send({ type: "drop", residentId: carriedId, target, reducedMotion });
+    pendingInterior.current = venue;
+    client.send({ type: "drop", residentId: carriedId, target, venueId: venue?.id, reducedMotion });
     dispatch({ type: "set-tool", tool: "none" });
   }, [carriedId, client, fallInProgress, reducedMotion]);
 
@@ -651,16 +700,18 @@ export default function App() {
     }
     closeNative();
     dispatch({ type: "cancel-tour" });
-    setGuideMoment(null);
     rememberTourCompletion();
   }, [client, closeNative, rememberTourCompletion]);
 
   const navigateBack = useCallback(() => {
+    if (experiment && overlay === "none") return leaveExperiment();
+    if (revisiting && overlay === "none") return returnToTown();
     if (panel === "create" && !creatorPending) {
       dispatch({ type: "set-mode", mode: "join" });
       return;
     }
     if (overlay !== "none") {
+      if (overlay === "rooms") recenterCamera();
       dispatch({ type: "back" });
       return;
     }
@@ -669,7 +720,6 @@ export default function App() {
       return;
     }
     if (carriedId !== null && tool === "reinsert") {
-      setPendingWorldTarget(undefined);
       dispatch({ type: "set-tool", tool: "carry" });
       if (!touchControlsEnabled) {
         setMobileSheetSize("expanded");
@@ -695,19 +745,15 @@ export default function App() {
       cancelGuidedVisit();
       return;
     }
-    if (guideMoment !== null) {
-      setGuideMoment(null);
-      return;
-    }
     dispatch({ type: "back" });
-  }, [camera, cancelGuidedVisit, carriedId, closeNative, controlledId, creatorPending, experience.activity, experience.selectedResidentId, experience.tourStep, followedId, guideMoment, overlay, panel, releaseControl, stopFollowing, tool, touchControlsEnabled]);
+  }, [experiment, leaveExperiment, revisiting, returnToTown, recenterCamera, camera, cancelGuidedVisit, carriedId, closeNative, controlledId, creatorPending, experience.activity, experience.selectedResidentId, experience.tourStep, followedId, overlay, panel, releaseControl, stopFollowing, tool, touchControlsEnabled]);
 
-  const isNavigationRoot = experience.introActive
+  const isNavigationRoot = !experiment && !revisiting && ((experience.introActive && overlay === "none")
     || (mode === "explore"
       && camera === "survey"
       && experience.selectedResidentId === null
       && overlay === "none"
-      && experience.tourStep === "idle");
+      && experience.tourStep === "idle"));
   const historyArmed = useRef(false);
   useEffect(() => {
     if (!isNavigationRoot && !historyArmed.current) {
@@ -744,12 +790,13 @@ export default function App() {
       if (controlledId !== null) sendDesktopControlInput(0, 0, false);
     };
     const down = (event: KeyboardEvent) => {
+      if (studyOpen) return;
       if (event.code === "Escape") {
         event.preventDefault();
         navigateBack();
         return;
       }
-      if (shortcutBlockedTarget(event.target, event.code)) return;
+      if (experiment || atTitle || shortcutBlockedTarget(event.target, event.code)) return;
       if ((event.ctrlKey || event.metaKey) && event.code === "KeyK") {
         event.preventDefault();
         openPeopleDirectory();
@@ -770,10 +817,7 @@ export default function App() {
         event.preventDefault();
         pressed.add(event.code);
         updateCamera();
-        if (experience.introActive) {
-          dispatch({ type: "cancel-intro" });
-          setGuideMoment("select");
-        } else if (camera === "framed") dispatch({ type: "set-camera", cameraMode: "survey" });
+        if (camera === "framed") dispatch({ type: "set-camera", cameraMode: "survey" });
         return;
       }
       if (event.repeat) return;
@@ -786,12 +830,7 @@ export default function App() {
       } else if (event.code === "KeyT") {
         event.preventDefault();
         openPlaneTools();
-      } else if (event.code === "Enter" && pendingWorldTarget && tool === "reinsert" && carriedId !== null) {
-        event.preventDefault();
-        if (controlledId === carriedId) setReleaseAfterDrop({ residentId: carriedId, to: "survey" });
-        client.send({ type: "reinsert", residentId: carriedId, target: pendingWorldTarget });
-        setPendingWorldTarget(undefined);
-      } else if (event.code === "KeyF") {
+      } else if (event.code === "KeyF" && carriedId === null) {
         event.preventDefault();
         if (controlledId !== null && carriedId === null) dispatch({ type: "set-camera", cameraMode: camera === "overhead" ? "chase" : "overhead" });
         else if (experience.selectedResidentId !== null) {
@@ -878,11 +917,21 @@ export default function App() {
       document.removeEventListener("visibilitychange", clear);
       clear();
     };
-  }, [camera, carriedId, client, controlledId, dropLiftedCitizen, experience.introActive, experience.selectedResidentId, fallInProgress, followedId, followResident, frameTown, navigateBack, openPeopleDirectory, openPlaneTools, pendingWorldTarget, planeToolsOpen, quickPickUpResident, recenterCamera, releaseControl, screenToWorld, sendDesktopControlInput, setHelpOpen, stopFollowing, takeControl, toggleProjection, tool, undoAvailable, world]);
+  }, [experiment, studyOpen, camera, carriedId, client, controlledId, dropLiftedCitizen, atTitle, experience.selectedResidentId, fallInProgress, followedId, followResident, frameTown, navigateBack, openPeopleDirectory, openPlaneTools, planeToolsOpen, quickPickUpResident, recenterCamera, releaseControl, screenToWorld, sendDesktopControlInput, setHelpOpen, stopFollowing, takeControl, toggleProjection, tool, undoAvailable, world]);
 
   const storeSave = useCallback(async (silent = false) => {
-    if (!world || autoSaveInFlight.current) return;
+    if (!world || !startupReady || clearingTown.current || experiment || atTitle) return;
+    if (storageProtected) {
+      if (!silent) setNotice("This browser’s previous save could not be loaded. Start a new town to replace it.");
+      return;
+    }
+    if (autoSaveInFlight.current) {
+      if (!silent) setNotice("A save is already in progress.");
+      return;
+    }
     autoSaveInFlight.current = true;
+    setSaving(true);
+    if (!silent) setNotice("Saving town…");
     try {
       const simulation = await client.requestSave();
       const rememberedFollow = controlledId ?? followedId;
@@ -907,24 +956,58 @@ export default function App() {
       setSaveDirty(false);
       if (!silent) setNotice("Saved in this browser.");
     } catch (error) {
+      setSaveDirty(true);
       setNotice(error instanceof Error ? error.message : "The browser could not save this town.");
     } finally {
       autoSaveInFlight.current = false;
+      setSaving(false);
     }
-  }, [camera, client, controlledId, experience.lastControlledResidentId, experience.playerResidentIds, experience.quality, experience.selectedResidentId, followedId, mode, world]);
+  }, [startupReady, storageProtected, atTitle, experiment, camera, client, controlledId, experience.lastControlledResidentId, experience.playerResidentIds, experience.quality, experience.selectedResidentId, followedId, mode, world]);
 
   useEffect(() => {
     let active = true;
     void loadWorld().then((loaded) => {
       if (!active) return;
       if (loaded && loaded.kind !== "legacy") setSavedAt(loaded.save.savedAt);
+      if (loaded?.kind === "legacy") {
+        setStorageProtected(true);
+        setNotice("The saved town is incompatible and cannot be restored. Autosave is off to protect the original.");
+      }
       setInitialLoadedWorld(loaded ?? null);
     }).catch(() => {
-      if (active) setInitialLoadedWorld(null);
-      // The explicit save action will surface storage failures.
+      if (!active) return;
+      setStorageProtected(true);
+      setNotice("The browser could not open your save. Autosave is off to protect the original.");
+      setInitialLoadedWorld(null);
     });
     return () => { active = false; };
   }, []);
+
+  const applySavedTown = useCallback((loaded: Exclude<LoadedWorld, {kind: "legacy"}>) => {
+    client.send({ type: "load-save", save: loaded.save.simulation });
+    const session = loaded.save.session;
+    const rememberedFollow = session.followedResidentId ?? session.lastControlledResidentId;
+    dispatch({
+      type: "restore-session",
+      state: {
+        mode: session.mode,
+        cameraMode: rememberedFollow !== null ? "follow" : session.cameraMode === "framed" ? "framed" : "survey",
+        selectedResidentId: rememberedFollow === null ? session.selectedResidentId : touchControlsEnabled ? null : rememberedFollow,
+        followedResidentId: rememberedFollow,
+        lastControlledResidentId: session.lastControlledResidentId,
+        playerResidentIds: session.playerResidentIds,
+        projection: session.cameraPose?.projection ?? "perspective",
+        quality: session.quality
+      }
+    });
+    if (session.cameraPose) {
+      cameraPose.current = session.cameraPose;
+      setRestorePose(session.cameraPose);
+      setRestorePoseSignal((signal) => signal + 1);
+    }
+    setSavedAt(loaded.save.savedAt);
+    setSaveDirty(false);
+  }, [client, touchControlsEnabled]);
 
   useEffect(() => {
     if (startupApplied.current || !world || !snapshot || initialLoadedWorld === undefined) return;
@@ -932,36 +1015,13 @@ export default function App() {
     const destination = chooseStartupDestination(welcomeSeen, initialLoadedWorld ?? undefined);
 
     if (destination === "resume" && initialLoadedWorld && initialLoadedWorld.kind !== "legacy") {
-      const loaded = initialLoadedWorld;
-      client.send({ type: "load-save", save: loaded.save.simulation });
-      const session = loaded.save.session;
-      const rememberedFollow = session.followedResidentId ?? session.lastControlledResidentId;
-      dispatch({
-        type: "restore-session",
-        state: {
-          mode: session.mode,
-          cameraMode: rememberedFollow !== null ? "follow" : session.cameraMode === "framed" ? "framed" : "survey",
-          selectedResidentId: touchControlsEnabled && rememberedFollow !== null ? null : session.selectedResidentId,
-          followedResidentId: rememberedFollow,
-          lastControlledResidentId: session.lastControlledResidentId,
-          playerResidentIds: session.playerResidentIds,
-          projection: session.cameraPose?.projection ?? "perspective",
-          quality: session.quality
-        }
-      });
-      if (session.cameraPose) {
-        cameraPose.current = session.cameraPose;
-        setRestorePose(session.cameraPose);
-        setRestorePoseSignal((signal) => signal + 1);
-      }
-      setSavedAt(loaded.save.savedAt);
-      setSaveDirty(false);
+      applySavedTown(initialLoadedWorld);
     } else if (destination === "fresh") {
       dispatch({ type: "cancel-intro" });
     }
 
     setStartupReady(true);
-  }, [client, initialLoadedWorld, snapshot, touchControlsEnabled, welcomeSeen, world]);
+  }, [applySavedTown, initialLoadedWorld, snapshot, welcomeSeen, world]);
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -1005,26 +1065,32 @@ export default function App() {
   const selectedState = joinResident ? snapshot.data[selectedOffset + 4] ?? DimensionalState.OnPlane : DimensionalState.OnPlane;
   const selectedTelemetry = joinResident ? snapshot.telemetry[joinResident.id] : undefined;
   const latestEvent = events.at(-1);
-  const placementTargets = tool === "reinsert"
-    ? [
-      ...world.buildings.map((building) => ({
-        id: `venue-${building.id}`,
-        point: { ...building.entrance.insideStage },
-        label: `${building.shortName} entrance`
-      })),
-      ...world.publicPlaces.map((place) => ({
-        id: `place-${place.id}`,
-        point: { ...place.center },
-        label: place.name
-      }))
-    ]
-    : [];
+  const venue = world.buildings.find(item => destination === "venue-" + item.id)
+    ?? world.buildings.find(item => item.id === world.sealedRoomId)!;
+  const publicTarget = world.publicPlaces.find(item => destination === "place-" + item.id);
+  const namedPlacement = carriedId !== null && !fallInProgress && (
+    <div className="named-placement">
+      <select aria-label="Landing destination" value={publicTarget ? destination : "venue-" + venue.id}
+        onChange={event => setDestination(event.target.value)}>
+        <optgroup label="Building interiors">
+          {world.buildings.map(item => <option key={item.id} value={"venue-" + item.id}>{item.shortName} interior</option>)}
+        </optgroup>
+        <optgroup label="Public places">
+          {world.publicPlaces.map(item => <option key={item.id} value={"place-" + item.id}>{item.name}</option>)}
+        </optgroup>
+      </select>
+      <button type="button" aria-label={publicTarget ? "Place at " + publicTarget.name : "Place inside " + venue.shortName}
+        onClick={() => beginDrop(publicTarget?.center, controlledId === carriedId ? "survey" : undefined, publicTarget ? undefined : venue)}>
+        <MapPin /> Place
+      </button>
+    </div>
+  );
   const nativeResidentId = controlledId ?? followedId;
   const directoryResidents: PeopleDirectoryResident[] = residents.map((resident) => {
     const telemetry = snapshot.telemetry[resident.id];
     const offset = resident.id * snapshot.stride;
     const dimensionalState = snapshot.data[offset + 4] ?? DimensionalState.OnPlane;
-    const unavailableWhileCarrying = carriedId !== null && carriedId !== resident.id
+    const unavailableWhileCarrying = carriedId !== null
       ? "Place the carried citizen first."
       : undefined;
     const unavailableWhileDirecting = controlledId !== null && controlledId !== resident.id
@@ -1053,9 +1119,6 @@ export default function App() {
   const guidedBoundaryWall = world.walls.find((wall) => wall.buildingId === world.sealedRoomId && !wall.reopens && Math.hypot(wall.b.x - wall.a.x, wall.b.z - wall.a.z) >= 5.6)
     ?? world.walls.find((wall) => !wall.reopens && Math.hypot(wall.b.x - wall.a.x, wall.b.z - wall.a.z) >= 5.6);
   const guidedBoundaryTarget = guidedBoundaryWall ? { point: midpointOf(guidedBoundaryWall.a, guidedBoundaryWall.b) } : undefined;
-  const pendingTargetOption = pendingWorldTarget
-    ? placementTargets.find((target) => Math.hypot(target.point.x - pendingWorldTarget.x, target.point.z - pendingWorldTarget.z) < 0.05)
-    : undefined;
   const debugTraffic = new URLSearchParams(window.location.search).has("debug");
   let contactPairs = 0;
   for (let first = 0; first < snapshot.residentCount; first += 1) {
@@ -1069,7 +1132,7 @@ export default function App() {
 
   const activationVerb = touchControlsEnabled ? "Tap" : "Click";
   const activeToolLabel = tool === "reinsert"
-    ? pendingWorldTarget ? "Destination selected" : "Place citizen"
+    ? "Place citizen"
     : mode === "intervene"
       ? touchControlsEnabled ? "Tap an edge to edit it" : "Hover an edge to edit it"
       : "Choose a citizen action";
@@ -1078,9 +1141,7 @@ export default function App() {
     ? `Returning ${residents[carriedId]?.name ?? "citizen"} to Flatland · ${fallingAltitude.toFixed(1)} above the plane`
     : carriedId !== null
     ? tool === "reinsert"
-      ? pendingWorldTarget
-        ? `Precise destination selected · confirm placement`
-        : `Precise placement · ${activationVerb.toLowerCase()} a green spot on the map`
+      ? `Precise placement · ${activationVerb.toLowerCase()} a green spot on the map`
       : `Carrying ${residents[carriedId]?.name ?? "citizen"} · moving above Flatland`
     : controlledId !== null
       ? `Control · ${camera === "native" ? "Native vision" : camera === "overhead" ? "Overhead" : "Chase"} · ${residents[controlledId]?.name ?? "citizen"}`
@@ -1128,39 +1189,25 @@ export default function App() {
             : selected
               ? `Selected ${selected.name}`
               : `Living town · ${timeLabel(snapshot.timeMinutes)}`;
-  const desktopHeaderContext = fallInProgress && carriedId !== null
-    ? `Returning ${residents[carriedId]?.name ?? "citizen"}`
-    : carriedId !== null
-      ? tool === "reinsert" ? `Placing ${residents[carriedId]?.name ?? "citizen"} precisely` : `Carrying ${residents[carriedId]?.name ?? "citizen"}`
-      : controlledId !== null
-        ? `Controlling ${residents[controlledId]?.name ?? "citizen"}`
-        : followedId !== null
-          ? `Following ${residents[followedId]?.name ?? "citizen"}`
-          : planeToolsOpen
-            ? "Editing walls"
-            : selected
-              ? `${selected.name} selected`
-              : camera === "framed"
-                ? "Framed town"
-                : "Town view";
-  const saveStateLabel = saveDirty ? "Unsaved changes" : savedAt ? "Saved" : "Autosave ready";
+  const desktopHeaderContext = carriedId !== null
+    ? fallInProgress ? "Returning" : tool === "reinsert" ? "Placing" : "Carrying"
+    : controlledId !== null ? "Controlling"
+    : followedId !== null ? "Following"
+    : planeToolsOpen ? "Editing walls"
+    : selected ? "Selected"
+    : camera === "framed" ? "Framed town"
+    : "Town view";
+  const saveStateLabel = saving ? "Saving…" : storageProtected ? "Autosave off" : saveDirty ? "Unsaved changes" : savedAt ? "Saved" : "Autosave ready";
   const planeChangeNotice = planeToolsOpen && undoAvailable && [
     "The opening has been sealed.",
     "The sealed opening has been reopened.",
     "A new planar opening has been cut."
   ].includes(notice);
 
-  const commitWorldPlacement = (target: Vec2) => {
-    if (tool === "reinsert" && carriedId !== null) {
-      if (controlledId === carriedId) setReleaseAfterDrop({ residentId: carriedId, to: "survey" });
-      client.send({ type: "reinsert", residentId: carriedId, target });
-    }
-    setPendingWorldTarget(undefined);
-  };
-
   const handleWorldToolTarget = (target: Vec2) => {
-    if (tool !== "reinsert") return;
-    commitWorldPlacement(target);
+    if (tool === "reinsert" && carriedId !== null) {
+      beginDrop(target, controlledId === carriedId ? "survey" : undefined);
+    }
   };
 
   const handleBoundaryEdit = (action: BoundaryEditAction, target: Vec2) => {
@@ -1170,7 +1217,6 @@ export default function App() {
 
   const togglePlacement = () => {
     const entering = tool !== "reinsert";
-    setPendingWorldTarget(undefined);
     dispatch({ type: "set-tool", tool: entering ? "reinsert" : "carry" });
     if (entering) {
       if (touchControlsEnabled) {
@@ -1189,7 +1235,7 @@ export default function App() {
   };
 
   let desktopCommandTitle = "Explore Flatland";
-  let desktopCommandHint = "Navigate the town directly; citizen and wall actions live in the header.";
+  let desktopCommandHint = "Select a moving shape to meet a citizen.";
   let desktopCommands: DesktopCommand[] = [
     { id: "move", label: "Move view", shortcut: "WASD" },
     { id: "rotate", label: "Rotate", shortcut: "Right drag" },
@@ -1198,7 +1244,7 @@ export default function App() {
 
   if (planeToolsOpen) {
     desktopCommandTitle = "Edit Flatland’s boundaries";
-    desktopCommandHint = "Hover a wall or opening; its action stays put while you move to it.";
+    desktopCommandHint = "Hover an edge to open or seal it.";
     desktopCommands = [
       { id: "edge", label: "Choose edge", shortcut: "Mouse" },
       { id: "undo", label: "Undo", shortcut: "Ctrl Z", onActivate: () => client.send({ type: "undo-intervention" }), disabled: !undoAvailable },
@@ -1207,11 +1253,10 @@ export default function App() {
   }
 
   const startGuidedVisit = () => {
+    setRevisiting(false);
     rememberWelcomeSeen();
     tourMutationApplied.current = false;
     tourDirtyBefore.current = saveDirty;
-    setPendingWorldTarget(undefined);
-    setGuideMoment(null);
     dispatch({ type: "start-tour" });
     setNotice("A short visit will introduce the town view, Find citizen, Native vision, and Edit walls.");
   };
@@ -1221,7 +1266,6 @@ export default function App() {
     rememberTourCompletion();
     dispatch({ type: "cancel-tour" });
     dispatch({ type: "select", residentId: null });
-    setPendingWorldTarget(undefined);
     setNotice("Guided visit complete. The town is yours to explore.");
   };
 
@@ -1308,29 +1352,7 @@ export default function App() {
       const loaded = await loadWorld();
       if (!loaded) return setNotice("No remembered town was found in this browser.");
       if (loaded.kind === "legacy") return setNotice("This save predates the living town and cannot enter the current topology.");
-      client.send({ type: "load-save", save: loaded.save.simulation });
-      const session = loaded.save.session;
-      const rememberedFollow = session.followedResidentId ?? session.lastControlledResidentId;
-      dispatch({
-        type: "restore-session",
-        state: {
-          mode: session.mode,
-          cameraMode: rememberedFollow !== null ? "follow" : session.cameraMode === "framed" ? "framed" : "survey",
-          selectedResidentId: session.selectedResidentId,
-          followedResidentId: rememberedFollow,
-          lastControlledResidentId: session.lastControlledResidentId,
-          playerResidentIds: session.playerResidentIds,
-          projection: session.cameraPose?.projection ?? "perspective",
-          quality: session.quality
-        }
-      });
-      if (session.cameraPose) {
-        cameraPose.current = session.cameraPose;
-        setRestorePose(session.cameraPose);
-        setRestorePoseSignal((signal) => signal + 1);
-      }
-      setSavedAt(loaded.save.savedAt);
-      setSaveDirty(false);
+      applySavedTown(loaded);
       setNotice(loaded.kind === "v2" ? "Your earlier town has been migrated into the new traffic system." : "The remembered town and its routines have returned.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "The browser could not recall this town.");
@@ -1347,11 +1369,18 @@ export default function App() {
   };
 
   const startFreshTown = async () => {
+    if (autoSaveInFlight.current) {
+      dispatch({ type: "set-overlay", overlay: "none" });
+      setNotice("A save is in progress. Start a new town when it finishes.");
+      return;
+    }
+    clearingTown.current = true;
     try {
       rememberWelcomeSeen();
       await clearSavedWorld();
       window.location.reload();
     } catch (error) {
+      clearingTown.current = false;
       dispatch({ type: "set-overlay", overlay: "none" });
       setNotice(error instanceof Error ? error.message : "The remembered town could not be cleared.");
     }
@@ -1376,23 +1405,21 @@ export default function App() {
   const beginObservation = () => {
     rememberWelcomeSeen();
     dispatch({ type: "cancel-intro" });
-    setGuideMoment("select");
   };
 
   const selectResident = (residentId: number) => {
+    if (roomsOpen) dispatch({ type: "set-overlay", overlay: "none" });
     if (carriedId !== null && carriedId !== residentId) {
       setNotice(`Place ${residents[carriedId]?.name ?? "the citizen"} before selecting someone else.`);
       return;
     }
     if (mode === "intervene") {
-      setPendingWorldTarget(undefined);
       dispatch({ type: "set-mode", mode: "explore" });
     }
     if (followedId !== null && followedId !== residentId) dispatch({ type: "stop-follow" });
     dispatch({ type: "select", residentId });
     if (touchControlsEnabled) setMobileSheetSize("expanded");
     if (experience.introActive) dispatch({ type: "cancel-intro" });
-    if (experience.introActive || guideMoment === "select") setGuideMoment(null);
   };
 
   const cameraInteraction = () => {
@@ -1450,8 +1477,8 @@ export default function App() {
   };
 
   const confirmationOpen = overlay.startsWith("confirm-");
-  const blockingDialog = helpOpen || bookOpen || aboutOpen || panel === "create" || confirmationOpen;
-  const baseLayerInactive = blockingDialog || experience.introActive || camera === "native";
+  const blockingDialog = experiment || studyOpen || helpOpen || bookOpen || aboutOpen || panel === "create" || confirmationOpen;
+  const baseLayerInactive = blockingDialog || atTitle || camera === "native";
   const desktopCitizenActionsVisible = !touchControlsEnabled
     && !experience.introActive
     && actionSection === "citizen"
@@ -1462,38 +1489,39 @@ export default function App() {
     <main className={`app-shell ${touchControlsEnabled ? "has-touch-controls" : ""}`}>
       <div className="base-layer" inert={baseLayerInactive} aria-hidden={baseLayerInactive}>
       <div className={`world-canvas ${awaitingWorldTarget ? "is-tool-active" : ""}`} inert={experience.introActive}>
-        <FlatworldScene
+        {!experience.introActive && <FlatworldScene
           world={world}
           residents={residents}
           snapshot={snapshot}
           experience={sceneExperience}
           cameraInput={cameraInput}
           quality={experience.quality}
-          renderActive={camera !== "native" && !bookOpen && !aboutOpen}
+          renderActive={!atTitle && !experiment && !studyOpen && camera !== "native" && !bookOpen && !aboutOpen}
           frameSignal={frameSignal}
           resetSignal={resetSignal}
           restorePose={restorePose}
           restorePoseSignal={restorePoseSignal}
-          previewTarget={pendingWorldTarget ?? (experience.tourStep === "plane-preview" ? guidedBoundaryTarget?.point : undefined)}
+          venueFocus={roomsOpen ? venueFocus : undefined}
+          previewTarget={experience.tourStep === "plane-preview" ? guidedBoundaryTarget?.point : undefined}
           onSelect={selectResident}
           onWorldPoint={handleWorldToolTarget}
           onBoundaryEdit={handleBoundaryEdit}
           onCameraInteraction={cameraInteraction}
           onCameraPose={(pose) => { cameraPose.current = pose; }}
           activationVerb={activationVerb}
-        />
+        />}
       </div>
 
       <header className="masthead">
         <div className="masthead-identity">
           <div className="brand">
-            <svg className="brand-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-              <path className="brand-mark__frame" d="M24 2.5 39.2 8.8 45.5 24l-6.3 15.2L24 45.5 8.8 39.2 2.5 24 8.8 8.8Z" />
-              <path className="brand-mark__plane" d="m7.5 27 16.5-10 16.5 10L24 37Z" />
-              <path className="brand-mark__axis" d="M24 17v20M7.5 27h33" />
-              <path className="brand-mark__citizen" d="m24 19 6.3 3.7v7.1L24 33.5l-6.3-3.7v-7.1Z" />
-              <circle className="brand-mark__point" cx="24" cy="26.2" r="1.65" />
-            </svg>
+            <button type="button" className="title-link" title="Show title page" aria-label="Show title page"
+              disabled={controlledId !== null || carriedId !== null || experience.tourStep !== "idle"}
+              onClick={() => {
+                dispatch({ type: "set-overlay", overlay: "none" });
+                setRevisiting(true);
+              }} />
+            <Seal />
             <div>
               <p>Flatland</p>
               <span className="brand-copy-desktop">
@@ -1577,6 +1605,11 @@ export default function App() {
               >
                 <Scissors aria-hidden="true" /><span>{planeToolsOpen ? "Done editing" : "Edit walls"}</span><kbd>T</kbd>
               </button>
+              <button type="button" aria-pressed={roomsOpen} className={roomsOpen ? "is-active" : ""}
+                disabled={controlledId !== null || carriedId !== null} onClick={() =>
+                  roomsOpen ? dispatch({ type: "set-overlay", overlay: "none" }) : inspectBuilding(venue)}>
+                <MapPin /><span>Buildings</span>
+              </button>
               {(controlledId !== null || carriedId !== null) && (
                 <span id="plane-tools-unavailable" className="sr-only">Release or place the citizen before changing the plane.</span>
               )}
@@ -1584,6 +1617,14 @@ export default function App() {
           )}
         </nav>
         <div className="header-actions">
+          {experience.tourStep === "idle" && (
+            <button className="experiment-action" disabled={fallInProgress} title="Try the Closed Room" aria-label="Try the Closed Room" onClick={beginExperiment}>
+              <Layers /><span>Closed Room</span>
+            </button>
+          )}
+          <button aria-label={paused ? "Resume town clock" : "Pause town clock"} title={paused ? "Resume town" : "Pause town"} onClick={() => setPaused(value => !value)}>
+            {paused ? <Play /> : <Pause />}
+          </button>
           <button
             ref={overflowButton}
             className="town-menu-button"
@@ -1596,15 +1637,8 @@ export default function App() {
         </div>
       </header>
 
-      <div className="mode-status">
-        <span className="status-pill" aria-hidden="true"><Clock3 />{timeLabel(snapshot.timeMinutes)}</span>
-        {paused && <span className="status-pill is-paused">Paused</span>}
-        {timeScale !== 1 && <span className="status-pill">{timeScale}×</span>}
-        <p aria-hidden="true"><span className="status-copy-desktop">{modeStatus}</span><span className="status-copy-touch">{touchModeStatus}</span></p>
-        <span className={`save-state ${saveDirty ? "is-dirty" : ""}`}>{saveDirty ? "Unsaved changes" : savedAt ? "Saved" : "Autosave ready"}</span>
-      </div>
       <p className="sr-only" aria-live="polite">{touchControlsEnabled ? touchModeStatus : modeStatus}</p>
-      {!touchControlsEnabled && !experience.introActive && camera !== "native" && overlay === "none" && !desktopCitizenActionsVisible && (
+      {!touchControlsEnabled && !experience.introActive && camera !== "native" && overlay === "none" && !desktopCitizenActionsVisible && experience.tourStep === "idle" && (
         <DesktopCommandBar
           title={desktopCommandTitle}
           hint={desktopCommandHint}
@@ -1613,7 +1647,7 @@ export default function App() {
           onOpenHelp={() => setHelpOpen(true)}
         />
       )}
-      {notice && (
+      {notice && !experiment && experience.tourStep === "idle" && (
         <div className={`notice-toast${planeChangeNotice ? " is-plane-change" : ""}`} role={/could not|cannot|failed|blocked|unavailable/i.test(notice) ? "alert" : "status"}>
           <p>{notice}</p>
           <div className="notice-toast__actions">
@@ -1629,29 +1663,15 @@ export default function App() {
           <button type="button" onClick={() => client.restart()}>Restart simulation</button>
         </div>
       )}
-      {experience.introActive && <button
-        type="button"
-        className="world-context-label"
-        aria-label="Read the complete book Flatland"
-        aria-haspopup="dialog"
-        onClick={() => openBook()}
-      >
-        <span className="world-context-copy">
-          <span className="world-context-kicker">An overhead survey of</span>
-          <strong className="world-context-title">{world.cartouche.title}</strong>
-          <span className="world-context-subtitle">{world.cartouche.subtitle}</span>
-          <small>{world.cartouche.author} · {world.cartouche.publication.replace("FIRST PUBLISHED ", "")}</small>
-        </span>
-        <span className="world-context-read"><BookOpenText aria-hidden="true" /><span>Read the book</span></span>
-      </button>}
 
-      {!experience.introActive && guideMoment === "select" && !selected && mode === "explore" && (
-        <aside className="discovery-guide parchment-panel" aria-label="Exploration suggestion">
-          <div className="panel-heading"><div><p className="eyebrow">First observation</p><h2>Every shape has somewhere to be.</h2></div><button aria-label="Dismiss exploration suggestion" onClick={() => setGuideMoment(null)}><X /></button></div>
-          <p>Select any moving citizen to see their occupation, present intention, and destination.</p>
-        </aside>
+      {roomsOpen && (
+        <BuildingInspector world={world} venue={venue} snapshot={snapshot} residents={residents}
+          undoAvailable={undoAvailable} onEdit={handleBoundaryEdit} onChange={inspectBuilding}
+          onUndo={() => client.send({ type: "undo-intervention" })}
+          onBring={openPeopleDirectory} onFollow={followResident}
+          onClose={() => { dispatch({ type: "set-overlay", overlay: "none" }); recenterCamera(); }}
+        />
       )}
-
       {peopleOpen && !experience.introActive && (
         <div id="people-directory" className="people-directory-layer">
           <PeopleDirectory
@@ -1680,6 +1700,7 @@ export default function App() {
       )}
 
       {!experience.introActive
+        && !roomsOpen
         && actionSection === "citizen"
         && (selected || panel === "choose" || controlledId !== null)
         && joinResident
@@ -1693,7 +1714,7 @@ export default function App() {
         >
           <div className="panel-heading">
             <div>
-              <p className="eyebrow">{actionStage === "carry" ? fallInProgress ? "Returning to Flatland" : "You are carrying" : actionStage === "direct" ? "You have control" : "Citizen in view"}</p>
+              <p className="eyebrow">{actionStage === "carry" ? fallInProgress ? "Returning to Flatland" : "You are carrying" : actionStage === "direct" ? "You have control" : followedId !== null ? "Following" : "Citizen in view"}</p>
               <h2>{joinResident.name}</h2>
             </div>
             <div className="panel-heading-actions">
@@ -1710,7 +1731,11 @@ export default function App() {
                   : <Maximize2 aria-hidden="true" />}
                 <span>{mobileSheetSize === "expanded" ? "Hide options" : "Options"}</span>
               </button>}
-              {actionStage === "choose" && <button aria-label="Close citizen actions" onClick={() => { dispatch({ type: "select", residentId: null }); if (mode !== "explore") switchMode("explore"); }}><X /></button>}
+              {actionStage === "choose" && <button aria-label="Close citizen actions" onClick={() => {
+                if (followedId !== null && !touchControlsEnabled) stopFollowing();
+                dispatch({ type: "select", residentId: null });
+                if (mode !== "explore") switchMode("explore");
+              }}><X /></button>}
             </div>
           </div>
           <div
@@ -1718,13 +1743,11 @@ export default function App() {
             inert={touchControlsEnabled && mobileSheetSize === "collapsed"}
             aria-hidden={touchControlsEnabled && mobileSheetSize === "collapsed"}
           >
-          {!touchControlsEnabled && <p>{joinResident.sides}-sided {joinResident.role}</p>}
           <CitizenActionPanel
               resident={joinResident}
               residents={residents}
               stage={actionStage}
               summary={motionDescription(selectedTelemetry)}
-              destination={selectedTelemetry?.destinationName ?? joinResident.role}
               dimensionalState={selectedState}
               followed={followedId === joinResident.id}
               camera={camera}
@@ -1747,42 +1770,10 @@ export default function App() {
               showDirectActions={!touchControlsEnabled}
               onTogglePlacement={togglePlacement}
             />
-          {!touchControlsEnabled && tool === "reinsert" && (
-            <div className={`tool-targeting${pendingWorldTarget ? " has-target" : ""}`} aria-label="Precise placement">
-              <p className="tool-targeting__instruction" role="status">
-                <strong>{pendingWorldTarget
-                  ? `${pendingTargetOption?.label ?? "That map position"} is selected.`
-                  : touchControlsEnabled
-                    ? "Tap a clear spot on the map."
-                    : "Move across the map, then click a green target."}</strong>
-                <span>{pendingWorldTarget
-                  ? "Confirm to return the citizen there."
-                  : "Green fits. Red overlaps a wall."}</span>
-              </p>
-              <label htmlFor="named-tool-target">Or choose a named place</label>
-              <select
-                id="named-tool-target"
-                value={pendingTargetOption?.id ?? ""}
-                onChange={(event) => {
-                  const target = placementTargets.find((candidate) => candidate.id === event.target.value);
-                  setPendingWorldTarget(target ? target.point : undefined);
-                }}
-              >
-                <option value="">Choose a named place…</option>
-                {placementTargets.map((target) => <option key={target.id} value={target.id}>{target.label}</option>)}
-              </select>
-              {pendingWorldTarget ? (
-                <div className="tool-centre-actions">
-                  <button className="button-primary" onClick={() => commitWorldPlacement(pendingWorldTarget)}>Place at selected spot</button>
-                  <button onClick={() => setPendingWorldTarget(undefined)}>Choose again</button>
-                </div>
-              ) : (
-                <div className="tool-centre-actions">
-                  <button onClick={togglePlacement}>Cancel precise placement</button>
-                </div>
-              )}
-            </div>
-          )}
+          {!touchControlsEnabled && namedPlacement}
+          {carriedId !== null && !fallInProgress && <button className="cancel-carry" onClick={navigateBack}>
+            {tool === "reinsert" ? "Cancel precise placement" : "Return to pickup point…"}
+          </button>}
           </div>
         </section>
       )}
@@ -1848,14 +1839,12 @@ export default function App() {
         quality={experience.quality}
         savedAt={savedAt}
         saveDirty={saveDirty}
+        storageProtected={storageProtected}
         onClose={() => setOverflowOpen(false)}
         onFrameTown={frameTown}
         onToggleProjection={toggleProjection}
         onSetCamera={(cameraMode) => dispatch({ type: "set-camera", cameraMode })}
-        onTogglePaused={() => {
-          setPaused((value) => !value);
-          client.send({ type: "set-clock", paused: !paused });
-        }}
+        onTogglePaused={() => setPaused(value => !value)}
         onSetTimeScale={(value) => {
           setTimeScale(value);
           client.send({ type: "set-clock", timeScale: value });
@@ -1882,20 +1871,23 @@ export default function App() {
       )}
       </div>
 
-      {experience.introActive && !blockingDialog && (
+      {atTitle && !blockingDialog && (
         <WelcomeDialog
-          hasSavedTown={Boolean(savedAt)}
-          onContinue={savedAt
+          revisiting={revisiting}
+          hasSavedTown={!revisiting && Boolean(savedAt)}
+          onContinue={revisiting ? returnToTown : savedAt
             ? () => { rememberWelcomeSeen(); requestRestoreSave(); }
             : beginObservation}
           onStartNewTown={() => dispatch({ type: "set-overlay", overlay: "confirm-new-town" })}
           onStartGuidedTour={startGuidedVisit}
+          onExperiment={beginExperiment}
+          onStudy={openStudy}
           onReadBook={() => openBook()}
           onOpenAnalogy={() => dispatch({ type: "set-overlay", overlay: "about" })}
         />
       )}
 
-      <div className="embodied-layer" inert={blockingDialog || experience.introActive} aria-hidden={blockingDialog || experience.introActive}>
+      <div className="embodied-layer" inert={blockingDialog || atTitle} aria-hidden={blockingDialog || atTitle}>
         {camera === "native" && nativeResidentId !== null && (
           <NativeVision
             world={world}
@@ -1911,7 +1903,13 @@ export default function App() {
             showOverheadView={controlledId !== null}
           />
         )}
-        {!blockingDialog && touchControlsEnabled && (
+        {!blockingDialog && touchControlsEnabled && overlay === "none" && carriedId !== null && !fallInProgress && (
+          <div className="mobile-placement">
+            {namedPlacement}
+            <button aria-label="Cancel placement" onClick={navigateBack}><X /></button>
+          </div>
+        )}
+        {!blockingDialog && touchControlsEnabled && overlay === "none" && (
           carriedId !== null
             ? fallInProgress
               ? (
@@ -1952,10 +1950,14 @@ export default function App() {
         )}
       </div>
 
-      {!experience.introActive && experience.tourStep !== "idle" && (
+      {!experiment && !experience.introActive && experience.tourStep !== "idle" && (
         <GuidedVisit
           step={experience.tourStep}
           primaryAction={guidedVisitPrimary}
+          secondaryAction={experience.tourStep === "complete" ? {
+            label: "Try the Closed Room",
+            onAction: () => { finishGuidedVisit(); beginExperiment(); }
+          } : undefined}
           onSkip={cancelGuidedVisit}
           onReplay={startGuidedVisit}
         />
@@ -1963,10 +1965,18 @@ export default function App() {
 
       {panel === "create" && <CharacterCreator onCreate={createResident} onClose={closeCreator} error={creatorError} pending={creatorPending} avoidInitialInputFocus={touchControlsEnabled} />}
       {helpOpen && <ControlsDialog onClose={closeHelp} />}
+      {experiment && (
+        <ClosedRoom onExit={leaveExperiment} onStudy={openStudy} onSource={() => openBook("chap17")}
+          reducedMotion={reducedMotion} covered={overlay !== "none"} fromCover={atTitle} />
+      )}
+      {studyOpen && (
+        <DimensionalStudy onClose={() => dispatch({ type: "set-overlay", overlay: "none" })} onReadChapter={openBook} />
+      )}
       {aboutOpen && (
         <AdaptationContext
           onClose={() => dispatch({ type: "set-overlay", overlay: "none" })}
           onReadBook={openBook}
+          onStudy={openStudy}
         />
       )}
       {bookOpen && (

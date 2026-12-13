@@ -38,6 +38,7 @@ type TownMenuProps = {
   quality: QualityPreference;
   savedAt?: string;
   saveDirty: boolean;
+  storageProtected?: boolean;
   onClose: () => void;
   onFrameTown: () => void;
   onToggleProjection: () => void;
@@ -76,6 +77,7 @@ export const TownMenu = forwardRef<HTMLElement, TownMenuProps>(function TownMenu
   quality,
   savedAt,
   saveDirty,
+  storageProtected,
   onClose,
   onFrameTown,
   onToggleProjection,
@@ -92,7 +94,7 @@ export const TownMenu = forwardRef<HTMLElement, TownMenuProps>(function TownMenu
   onOpenAbout
 }, ref) {
   const savedTime = savedTimeLabel(savedAt);
-  const saveStatus = saveDirty
+  const saveStatus = storageProtected ? "Autosave off" : saveDirty
     ? "Unsaved changes"
     : savedAt
       ? savedTime ? `Saved ${savedTime}` : "Saved locally"
@@ -180,8 +182,8 @@ export const TownMenu = forwardRef<HTMLElement, TownMenuProps>(function TownMenu
             <button type="button" className="town-menu-action is-compact" onClick={onOpenGazette}>
               <BookOpenText aria-hidden="true" /><span><strong>Town Gazette</strong><small>Recent events</small></span>
             </button>
-            <button type="button" className="town-menu-action is-compact" onClick={onReplayGuidedVisit}>
-              <Compass aria-hidden="true" /><span><strong>Guided visit</strong><small>Replay the tour</small></span>
+            <button type="button" className="town-menu-action is-compact" disabled={controlled || carrying} onClick={onReplayGuidedVisit}>
+              <Compass aria-hidden="true" /><span><strong>Guided visit</strong><small>{carrying ? "Place citizen first" : controlled ? "Stop control first" : "Replay the tour"}</small></span>
             </button>
           </div>
         </section>

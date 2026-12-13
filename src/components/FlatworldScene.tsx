@@ -1,28 +1,28 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
-import { Billboard, Html, OrbitControls, Text, useTexture } from "@react-three/drei";
+import { Html, Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import besleyFont from "@fontsource/besley/files/besley-latin-700-normal.woff?url";
 import type { InterventionTool } from "../experience";
-import { DimensionalState, type CameraMode, type CameraPoseSave, type ExperienceMode, type QualityPreference, type RenderSnapshot, type ResidentStatic, type Surface, type Vec2, type Venue, type Wall, type WorldStatic } from "../types";
-import { wallCollision } from "../simulation/geometry";
+import { DimensionalState, type CameraMode, type CameraPoseSave, type ExperienceMode, type QualityPreference, type RenderSnapshot, type ResidentStatic, type Vec2, type Venue, type WorldStatic } from "../types";
+import { drawAtlas, focusTile } from "./atlas";
+import "./atlas.css";
+import { previewLandingIssue } from "../simulation/placement";
 import { resolveBoundaryEditCandidate, type BoundaryEditAction, type BoundaryEditCandidate } from "./boundaryEditing";
 import { groundInteractionIntent } from "./groundInteraction";
 import {
   clampSurveyTarget,
+  framingDistance,
+  overview,
+  VERTICAL_FOV,
   SURVEY_CAMERA_POSITION,
   SURVEY_MAX_DISTANCE,
   SURVEY_MAX_POLAR_DEGREES,
   SURVEY_MIN_DISTANCE,
   SURVEY_MIN_POLAR_DEGREES
 } from "./cameraNavigation";
-import {
-  RESIDENT_FILL_CENTER_Y,
-  RESIDENT_FILL_HEIGHT,
-  RESIDENT_OUTLINE_CENTER_Y,
-  RESIDENT_OUTLINE_HEIGHT,
-  surfaceSlab
-} from "./sceneDepth";
+import { BOUNDARY_Y, SELECTION_Y } from "./sceneDepth";
+import { citizenMarks } from "./citizenMarks";
+import { MapRecovery } from "./MapRecovery";
 
 export type SceneExperience = {
   mode: ExperienceMode;
@@ -52,6 +52,7 @@ type SceneProps = {
   restorePose?: CameraPoseSave;
   restorePoseSignal: number;
   previewTarget?: Vec2;
+  venueFocus?: { center: Vec2; signal: number };
   onSelect: (id: number) => void;
   onWorldPoint: (point: Vec2) => void;
   onBoundaryEdit: (action: BoundaryEditAction, point: Vec2) => void;
@@ -59,8 +60,6 @@ type SceneProps = {
   onCameraPose: (pose: CameraPoseSave) => void;
   activationVerb?: "Click" | "Tap";
 };
-
-const SIDES = [3, 4, 5, 6, 8, 12] as const;
 
 function CameraSet({ projection }: { projection: SceneExperience["projection"] }) {
   const { camera, set, size } = useThree();
@@ -77,6 +76,7 @@ function CameraSet({ projection }: { projection: SceneExperience["projection"] }
       next.position.copy(camera.position);
       next.quaternion.copy(camera.quaternion);
     }
+    if (next instanceof THREE.PerspectiveCamera) next.aspect = size.width / size.height;
     if (next instanceof THREE.OrthographicCamera) {
       next.left = -size.width / 2;
       next.right = size.width / 2;
@@ -90,8 +90,8 @@ function CameraSet({ projection }: { projection: SceneExperience["projection"] }
 
   return (
     <>
-      <perspectiveCamera ref={perspective} fov={48} near={0.3} far={280} position={[SURVEY_CAMERA_POSITION.x, SURVEY_CAMERA_POSITION.y, SURVEY_CAMERA_POSITION.z]} />
-      <orthographicCamera ref={orthographic} near={0.3} far={280} position={[0, 112, 18]} />
+      <perspectiveCamera name="atlas" ref={perspective} fov={VERTICAL_FOV} near={0.3} far={460} position={[SURVEY_CAMERA_POSITION.x, SURVEY_CAMERA_POSITION.y, SURVEY_CAMERA_POSITION.z]} />
+      <orthographicCamera name="atlas" ref={orthographic} near={0.3} far={460} position={[0, 112, 18]} />
     </>
   );
 }
@@ -127,12 +127,14 @@ function interpolatedPose(history: SnapshotHistory, residentId: number | null, n
   };
 }
 
-function CameraController({ snapshot, experience, cameraInput, frameSignal, resetSignal, restorePose, restorePoseSignal, controls, manualLookUntil, onCameraPose }: Pick<SceneProps, "snapshot" | "experience" | "cameraInput" | "frameSignal" | "resetSignal" | "restorePose" | "restorePoseSignal" | "onCameraPose"> & { controls: React.RefObject<any>; manualLookUntil: React.MutableRefObject<number> }) {
-  const { camera } = useThree();
+function CameraController({ snapshot, experience, cameraInput, frameSignal, resetSignal, venueFocus, restorePose, restorePoseSignal, controls, manualLookUntil, onCameraPose }: Pick<SceneProps, "snapshot" | "experience" | "cameraInput" | "frameSignal" | "resetSignal" | "venueFocus" | "restorePose" | "restorePoseSignal" | "onCameraPose"> & { controls: React.RefObject<any>; manualLookUntil: React.MutableRefObject<number> }) {
+  const { camera, size } = useThree();
+  const lastVenueFrame = useRef<string | undefined>(undefined);
+  const automaticSurvey = useRef<{ aspect: number; lastInteraction: number } | undefined>(undefined);
   const lastFrameSignal = useRef(frameSignal);
   const lastResetSignal = useRef(resetSignal);
   const lastMode = useRef<string>("");
-  const lastRestorePoseSignal = useRef(restorePoseSignal);
+  const lastRestorePoseSignal = useRef(0);
   const lastTarget = useRef<THREE.Vector3 | undefined>(undefined);
   const lastCarriedId = useRef<number | null>(experience.carriedResidentId);
   const poseFrame = useRef(0);
@@ -153,6 +155,35 @@ function CameraController({ snapshot, experience, cameraInput, frameSignal, rese
 
   useFrame((_, dt) => {
     const orbit = controls.current;
+    // The first frame can still see Fiber's temporary default camera.
+    if (!orbit || camera !== orbit.object || camera.name !== "atlas") return;
+    const aspect = size.width / Math.max(1, size.height);
+    const experiment = snapshot?.experiment;
+    if (experiment) {
+      // Looking from the east keeps the destination to the right. Keep this
+      // frame locked so that lifting, crossing and landing are distinguishable.
+      const { origin, target } = experiment;
+      const focus = new THREE.Vector3(origin.x, 1.85, (origin.z + target.z) / 2 + 1.7);
+      const offset = new THREE.Vector3(0.77, 0.64, 0).normalize();
+      camera.position.copy(focus).addScaledVector(offset, framingDistance(aspect, 26, 16.75));
+      camera.lookAt(focus);
+      orbit?.target.copy(focus);
+      return;
+    }
+    const survey = () => {
+      const { x, y, z } = SURVEY_CAMERA_POSITION;
+      const view = overview(aspect);
+      automaticSurvey.current = { aspect, lastInteraction: manualLookUntil.current };
+      const centre = camera instanceof THREE.OrthographicCamera ? new THREE.Vector3() : new THREE.Vector3(view.x, 0, view.z);
+      camera.position.set(x, y, z).setLength(view.distance).add(centre);
+      orbit.target.copy(centre);
+      camera.lookAt(centre);
+      if (camera instanceof THREE.OrthographicCamera) {
+        camera.zoom = Math.min(size.width / 150, size.height / 116);
+        camera.updateProjectionMatrix();
+      }
+      orbit?.update();
+    };
     const blend = (rate: number) => reducedMotion ? 1 : 1 - Math.exp(-dt * rate);
     const modeKey = `${experience.cameraMode}-${experience.followedResidentId}-${experience.controlledResidentId}-${experience.carriedResidentId}`;
     const trackedId = experience.carriedResidentId !== null
@@ -165,6 +196,7 @@ function CameraController({ snapshot, experience, cameraInput, frameSignal, rese
     const tracked = interpolatedPose(history.current, trackedId);
 
     if (lastRestorePoseSignal.current !== restorePoseSignal && restorePose) {
+      automaticSurvey.current = undefined;
       camera.position.set(...restorePose.position);
       orbit?.target.set(...restorePose.target);
       orbit?.update();
@@ -185,20 +217,16 @@ function CameraController({ snapshot, experience, cameraInput, frameSignal, rese
         const forward = new THREE.Vector3(Math.sin(tracked.rotation), 0, Math.cos(tracked.rotation));
         if (!returningFromCarry) {
           if (experience.introActive) camera.position.set(tracked.x + 9.5, 6.2, tracked.z - 9);
-          else if (experience.carriedResidentId !== null) camera.position.set(tracked.x + 9, tracked.altitude + 8, tracked.z + 12);
+          else if (experience.carriedResidentId !== null) camera.position.set(tracked.x + 5, tracked.altitude + 12, tracked.z + 16);
           else if (experience.cameraMode === "overhead") camera.position.set(tracked.x, 30, tracked.z + 8);
-          else camera.position.copy(target).addScaledVector(forward, experience.cameraMode === "chase" ? -8.5 : -11.5).add(new THREE.Vector3(2.2, experience.cameraMode === "chase" ? 5.2 : 7.2, 0));
+          else camera.position.copy(target).addScaledVector(forward, experience.cameraMode === "chase" ? -8.5 : -13.5).add(new THREE.Vector3(2.2, experience.cameraMode === "chase" ? 5.2 : 11, 0));
           orbit?.target.copy(target);
           camera.lookAt(target);
           orbit?.update();
         }
         lastTarget.current = target;
       } else if (experience.cameraMode === "survey") {
-        const target = new THREE.Vector3(0, 0, 0);
-        camera.position.set(SURVEY_CAMERA_POSITION.x, SURVEY_CAMERA_POSITION.y, SURVEY_CAMERA_POSITION.z);
-        orbit?.target.copy(target);
-        camera.lookAt(target);
-        orbit?.update();
+        survey();
       }
     }
 
@@ -210,14 +238,46 @@ function CameraController({ snapshot, experience, cameraInput, frameSignal, rese
         camera.position.copy(target).addScaledVector(forward, -8.5).add(new THREE.Vector3(0, 5.2, 0));
         orbit?.target.copy(target);
       } else {
-        camera.position.set(SURVEY_CAMERA_POSITION.x, SURVEY_CAMERA_POSITION.y, SURVEY_CAMERA_POSITION.z);
-        orbit?.target.set(0, 0, 0);
+        survey();
       }
       orbit?.update();
     }
 
-    if (lastFrameSignal.current !== frameSignal || experience.cameraMode === "framed") {
-      camera.position.lerp(new THREE.Vector3(0, 112, 18), blend(3.2));
+    // A resize may follow the reset (for example, dismissing a bottom sheet).
+    // Readjust an untouched overview, but preserve manual navigation and restores.
+    const automatic = automaticSurvey.current;
+    if (venueFocus || experience.cameraMode !== "survey" || tracked
+      || cameraInput.forward || cameraInput.right || cameraInput.altitude
+      || automatic?.lastInteraction !== manualLookUntil.current) {
+      automaticSurvey.current = undefined;
+    } else if (automatic && automatic.aspect !== aspect) {
+      survey();
+    }
+
+    // Opening an inspector can resize the measured canvas on the next frame.
+    // Reframe only when the destination, viewport, or camera owner changes,
+    // leaving deliberate user pan and zoom alone after the transition.
+    const venueFrame = venueFocus && [venueFocus.signal, size.width, size.height, modeKey].join("/");
+    const focusChanged = lastVenueFrame.current !== venueFrame;
+    lastVenueFrame.current = venueFrame;
+    if (venueFocus && focusChanged) {
+      const focus = new THREE.Vector3(venueFocus.center.x, 0, venueFocus.center.z);
+      const offset = new THREE.Vector3(0, 1, 0.37).normalize();
+      camera.position.copy(focus).addScaledVector(offset, framingDistance(aspect, 24, 23));
+      if (camera instanceof THREE.OrthographicCamera) {
+        camera.zoom = Math.min(size.width / 24, size.height / 23);
+        camera.updateProjectionMatrix();
+      }
+      orbit?.target.copy(focus);
+      camera.lookAt(focus);
+      orbit?.update();
+    } else if (!tracked && (lastFrameSignal.current !== frameSignal || experience.cameraMode === "framed")) {
+      const d = Math.min(SURVEY_MAX_DISTANCE, framingDistance(aspect, 150, 116));
+      if (camera instanceof THREE.OrthographicCamera && lastFrameSignal.current !== frameSignal) {
+        camera.zoom = Math.min(size.width / 150, size.height / 116);
+        camera.updateProjectionMatrix();
+      }
+      camera.position.lerp(new THREE.Vector3(0, d, d * 0.1), blend(3.2));
       orbit?.target.lerp(new THREE.Vector3(0, 0, 0), blend(4));
       orbit?.update();
       lastFrameSignal.current = frameSignal;
@@ -280,152 +340,76 @@ function CameraController({ snapshot, experience, cameraInput, frameSignal, rese
   return null;
 }
 
-function SurfaceMesh({ surface, layer }: { surface: Surface; layer: number }) {
-  const [sourceMap, sourceNormal] = useTexture([
-    `/assets/materials/${surface.materialId}.png`,
-    `/assets/materials/${surface.materialId}-normal.png`
-  ]);
-  const maps = useMemo(() => {
-    const map = sourceMap.clone();
-    const normal = sourceNormal.clone();
-    for (const texture of [map, normal]) {
-      texture.wrapS = THREE.RepeatWrapping;
-      texture.wrapT = THREE.RepeatWrapping;
-      texture.repeat.set(Math.max(1, surface.size.x / 14), Math.max(1, surface.size.z / 14));
-      texture.anisotropy = 8;
-      texture.needsUpdate = true;
-    }
+function Atlas({ world, quality }: { world: WorldStatic; quality: QualityPreference }) {
+  const gl = useThree(s => s.gl);
+  const texture = useMemo(() => {
+    // The print contains only immutable ground information. All topology,
+    // resident and focus cues are drawn live, above the same coordinate space.
+    const detail = quality === "lite" ? 12 : quality === "cinematic" ? 30 : 22;
+    const density = Math.min(detail, Math.floor(gl.capabilities.maxTextureSize / (world.bounds.maxX - world.bounds.minX)));
+    const map = new THREE.CanvasTexture(drawAtlas(world, density));
     map.colorSpace = THREE.SRGBColorSpace;
-    return { map, normal };
-  }, [sourceMap, sourceNormal, surface.size.x, surface.size.z]);
-  useEffect(() => () => {
-    maps.map.dispose();
-    maps.normal.dispose();
-  }, [maps]);
-  const slab = surfaceSlab(surface.kind, layer);
-  const roughness = surface.kind === "road" ? 0.95 : 0.84;
+    map.anisotropy = Math.min(4, gl.capabilities.getMaxAnisotropy());
+    return map;
+  }, [gl, quality, world.seed, world.generatorVersion]);
+  useEffect(() => () => texture.dispose(), [texture]);
   return (
-    <mesh position={[surface.center.x, slab.centerY, surface.center.z]} receiveShadow>
-      <boxGeometry args={[surface.size.x, slab.height, surface.size.z]} />
-      <meshStandardMaterial
-        map={maps.map}
-        normalMap={maps.normal}
-        normalScale={new THREE.Vector2(0.18, 0.18)}
-        color="#ffffff"
-        roughness={roughness}
-        metalness={0}
-      />
-      {surface.kind !== "plane" && (
-        <lineSegments>
-          <edgesGeometry args={[new THREE.BoxGeometry(surface.size.x, slab.height + 0.001, surface.size.z)]} />
-          <lineBasicMaterial color={surface.kind === "road" ? "#302b25" : "#594d38"} transparent opacity={surface.kind === "road" ? 0.42 : 0.55} />
-        </lineSegments>
-      )}
+    <mesh rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[world.bounds.maxX - world.bounds.minX, world.bounds.maxZ - world.bounds.minZ]} />
+      <meshBasicMaterial map={texture} toneMapped={false} />
     </mesh>
   );
 }
 
-function Boundary({ wall }: { wall: Wall }) {
-  const dx = wall.b.x - wall.a.x;
-  const dz = wall.b.z - wall.a.z;
-  const length = Math.hypot(dx, dz);
+/** Move the active building label to the margin. The centre stays clear
+ * when several people are sharing the same room. */
+function VenueDetail({ venue, rehearsal }: { venue: Venue; rehearsal: boolean }) {
+  const texture = useMemo(() => {
+    const map = new THREE.CanvasTexture(focusTile(venue, rehearsal));
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+    return map;
+  }, [venue, rehearsal]);
+  useEffect(() => () => texture.dispose(), [texture]);
   return (
-    <mesh position={[(wall.a.x + wall.b.x) / 2, 0.075, (wall.a.z + wall.b.z) / 2]} rotation={[0, -Math.atan2(dz, dx), 0]}>
-      <boxGeometry args={[length, 0.08, wall.heritage ? 0.22 : 0.18]} />
-      <meshStandardMaterial color="#302b25" roughness={0.82} metalness={0} />
+    <mesh position={[venue.center.x, BOUNDARY_Y / 2, venue.center.z]} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[venue.size.x, venue.size.z]} />
+      <meshBasicMaterial map={texture} toneMapped={false} />
     </mesh>
   );
 }
 
-function AltitudeLayer({ min, max, children }: { min: number; max: number; children: React.ReactNode }) {
-  const group = useRef<THREE.Group>(null);
-  const wasVisible = useRef(true);
-  useFrame(({ camera }) => {
-    const visible = camera.position.y >= min && camera.position.y <= max;
-    if (visible === wasVisible.current) return;
-    wasVisible.current = visible;
-    if (group.current) group.current.visible = visible;
-  });
-  return <group ref={group}>{children}</group>;
-}
-
-function mapLabel(value: string) {
-  return value
-    .split("-")
-    .filter(Boolean)
-    .map((word) => word[0]?.toUpperCase() + word.slice(1))
-    .join(" ");
-}
-
-function StreetLabels({ surfaces }: { surfaces: Surface[] }) {
-  const labels = useMemo(() => surfaces.filter((surface) => surface.kind === "road").map((surface) => {
-    const horizontal = surface.size.x >= surface.size.z;
-    const span = horizontal ? surface.size.x : surface.size.z;
-    const offset = horizontal ? -Math.min(40, span * 0.32) : Math.min(24, span * 0.28);
-    return {
-      id: surface.id,
-      label: mapLabel(surface.id).toUpperCase(),
-      x: surface.center.x + (horizontal ? offset : 0),
-      z: surface.center.z + (horizontal ? 0 : offset),
-      rotationY: horizontal ? 0 : -Math.PI / 2,
-      maxWidth: Math.min(32, span * 0.42)
-    };
-  }), [surfaces]);
-
+/** Each live boundary and portal tick is a pair of coplanar triangles.
+ * Drawing from the mutable network keeps opened sides genuinely blank. */
+function Boundaries({ world }: { world: WorldStatic }) {
+  const geometry = useMemo(() => {
+    const vertices: number[] = [];
+    function rule(a: Vec2, b: Vec2, width: number) {
+      const angle = Math.atan2(b.z - a.z, b.x - a.x);
+      const dx = Math.cos(angle) * width / 2;
+      const dz = Math.sin(angle) * width / 2;
+      const p = [a.x - dx + dz, BOUNDARY_Y, a.z - dz - dx];
+      const q = [a.x - dx - dz, BOUNDARY_Y, a.z - dz + dx];
+      const r = [b.x + dx - dz, BOUNDARY_Y, b.z + dz + dx];
+      const s = [b.x + dx + dz, BOUNDARY_Y, b.z + dz - dx];
+      vertices.push(...p, ...q, ...r, ...p, ...r, ...s);
+    }
+    for (const wall of world.walls) rule(wall.a, wall.b, wall.heritage ? 0.26 : 0.19);
+    for (const { a, b } of world.portals) {
+      const angle = Math.atan2(b.z - a.z, b.x - a.x);
+      const x = Math.sin(angle) * 0.35;
+      const z = -Math.cos(angle) * 0.35;
+      for (const p of [a, b]) rule({ x: p.x - x, z: p.z - z }, { x: p.x + x, z: p.z + z }, 0.19);
+    }
+    const result = new THREE.BufferGeometry();
+    result.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+    return result;
+  }, [world.walls, world.portals]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <AltitudeLayer min={26} max={132}>
-      {labels.map((label) => (
-        <group key={label.id} position={[label.x, 0.074, label.z]} rotation={[0, label.rotationY, 0]}>
-          <Text
-            font={besleyFont}
-            fontSize={0.92}
-            letterSpacing={0.13}
-            color="#e1d2ae"
-            outlineWidth={0.018}
-            outlineColor="#302b25"
-            anchorX="center"
-            anchorY="middle"
-            rotation={[-Math.PI / 2, 0, 0]}
-            maxWidth={label.maxWidth}
-            textAlign="center"
-            renderOrder={12}
-            material-depthTest={false}
-            material-depthWrite={false}
-          >
-            {label.label}
-          </Text>
-        </group>
-      ))}
-    </AltitudeLayer>
-  );
-}
-
-function PlaceLabels({ world }: { world: WorldStatic }) {
-  return (
-    <AltitudeLayer min={18} max={132}>
-      {world.publicPlaces.map((place) => (
-        <Text
-          key={place.id}
-          font={besleyFont}
-          fontSize={0.86}
-          letterSpacing={0.08}
-          color="#302b25"
-          outlineWidth={0.014}
-          outlineColor="#d6c39b"
-          anchorX="center"
-          anchorY="middle"
-          position={[place.center.x, 0.084, place.center.z - place.size.z / 2 + 1.15]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          maxWidth={Math.max(8, place.size.x - 2)}
-          textAlign="center"
-          renderOrder={12}
-          material-depthTest={false}
-          material-depthWrite={false}
-        >
-          {place.name.toUpperCase()}
-        </Text>
-      ))}
-    </AltitudeLayer>
+    <mesh geometry={geometry}>
+      <meshBasicMaterial color="#192f3d" toneMapped={false} />
+    </mesh>
   );
 }
 
@@ -452,37 +436,68 @@ function TargetPreviewMarker({ point }: { point: Vec2 }) {
   );
 }
 
-function PortalTicks({ world }: { world: WorldStatic }) {
-  const geometry = useMemo(() => {
-    const vertices: number[] = [];
-    for (const portal of world.portals) {
-      const dx = portal.b.x - portal.a.x;
-      const dz = portal.b.z - portal.a.z;
-      const length = Math.hypot(dx, dz);
-      if (length < 0.001) continue;
-      const normalX = -dz / length;
-      const normalZ = dx / length;
-      const halfTick = 0.42;
-      for (const point of [portal.a, portal.b]) {
-        vertices.push(
-          point.x - normalX * halfTick, 0.118, point.z - normalZ * halfTick,
-          point.x + normalX * halfTick, 0.118, point.z + normalZ * halfTick
-        );
-      }
+function ExperimentMarks({ snapshot }: { snapshot: RenderSnapshot }) {
+  const { target, origin, stage, residentId } = snapshot.experiment!;
+  const [trace, setTrace] = useState<THREE.Vector3[]>([]);
+  // A record of the four settled worker positions, in the same 3D projection
+  // as the motion. No predicted paths or fabricated collision/landing points.
+  useLayoutEffect(() => {
+    if (stage === "inside") {
+      setTrace([new THREE.Vector3(origin.x, 0.05, origin.z)]);
+    } else if (stage === "blocked" || stage === "above" || stage === "across" || stage === "outside") {
+      const offset = residentId * snapshot.stride;
+      const end = new THREE.Vector3(snapshot.data[offset], 0.05 + snapshot.data[offset + 3], snapshot.data[offset + 1]);
+      setTrace(points => points.at(-1)?.equals(end) ? points : [...points, end]);
     }
-    const result = new THREE.BufferGeometry();
-    result.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
-    return result;
-  }, [world.portals]);
-
-  useEffect(() => () => geometry.dispose(), [geometry]);
-
+  }, [stage, snapshot, residentId, origin.x, origin.z]);
+  const gradient = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const context = canvas.getContext("2d")!;
+    const fade = context.createRadialGradient(64, 64, 9, 64, 64, 14.5);
+    fade.addColorStop(0, "black");
+    fade.addColorStop(1, "white");
+    context.fillStyle = fade;
+    context.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(canvas);
+  }, []);
+  useEffect(() => () => gradient.dispose(), [gradient]);
+  const ring = useMemo(() => Array.from({ length: 81 }, (_, i) => {
+    const angle = i * Math.PI / 40;
+    return new THREE.Vector3(Math.cos(angle) * 1.7, 0.01, Math.sin(angle) * 1.7);
+  }), []);
   return (
-    <AltitudeLayer min={11} max={132}>
-      <lineSegments geometry={geometry} renderOrder={8}>
-        <lineBasicMaterial color="#d7af60" transparent opacity={0.82} depthTest={false} toneMapped={false} />
-      </lineSegments>
-    </AltitudeLayer>
+    <>
+      <mesh position={[origin.x, 0.04, (origin.z + target.z) / 2 + 1.7]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
+        <planeGeometry args={[128, 128]} />
+        <meshBasicMaterial alphaMap={gradient} transparent color="#f6f0df" opacity={0.81} depthWrite={false} toneMapped={false} />
+      </mesh>
+      {trace.length > 1 && (
+        <group>
+          <mesh position={trace[0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.19, 0.33, 40]} />
+            <meshBasicMaterial color="#a43b20" toneMapped={false} />
+          </mesh>
+          <Line points={trace} lineWidth={2.2} color="#a43b20" dashed dashSize={0.27} gapSize={0.18} toneMapped={false} />
+        </group>
+      )}
+      <group position={[target.x, 0.035, target.z]}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[1.7, 80]} />
+          <meshBasicMaterial color="#147974" transparent opacity={0.14} depthWrite={false} toneMapped={false} />
+        </mesh>
+        <Line points={ring} lineWidth={3} color="#06645e" dashed dashSize={0.4} gapSize={0.26} toneMapped={false} />
+        {stage !== "outside" &&
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <circleGeometry args={[0.21, 32]} />
+            <meshBasicMaterial color="#09645e" toneMapped={false} />
+          </mesh>
+        }
+        <Html center position={[2.6, 0, 0]} style={{ pointerEvents: "none" }} zIndexRange={[2, 1]}>
+          <span className="atlas-target">Outside</span>
+        </Html>
+      </group>
+    </>
   );
 }
 
@@ -551,13 +566,15 @@ function DestinationPulse({ world, snapshot, selectedId }: { world: WorldStatic;
   );
 }
 
-function Residents({ residents, snapshot, selectedId, onSelect, interactive = true }: { residents: ResidentStatic[]; snapshot?: RenderSnapshot; selectedId: number | null; onSelect: (id: number) => void; interactive?: boolean }) {
-  const fillRefs = useRef<Record<number, THREE.InstancedMesh | null>>({});
-  const outlineRefs = useRef<Record<number, THREE.InstancedMesh | null>>({});
-  const hitRefs = useRef<Record<number, THREE.InstancedMesh | null>>({});
+function Residents({ residents, snapshot, selectedId, interactive = true }: { residents: ResidentStatic[]; snapshot?: RenderSnapshot; selectedId: number | null; interactive?: boolean }) {
+  const invalidate = useThree(s => s.invalidate);
+  const marks = useMemo(() => citizenMarks(residents), [residents]);
+  useEffect(() => () => marks.dispose(), [marks]);
+  const hits = useRef<THREE.InstancedMesh>(null);
   const selection = useRef<THREE.Mesh>(null);
   const hoverHalo = useRef<THREE.Mesh>(null);
   const hoverLabel = useRef<THREE.Group>(null);
+  const heightGuide = useRef<THREE.Group>(null);
   const landingRing = useRef<THREE.Mesh>(null);
   const landingRingMaterial = useRef<THREE.MeshBasicMaterial>(null);
   const landingCue = useRef<{ residentId: number; startedAt: number } | undefined>(undefined);
@@ -565,12 +582,16 @@ function Residents({ residents, snapshot, selectedId, onSelect, interactive = tr
   const airborneShadowMaterial = useRef<THREE.MeshBasicMaterial>(null);
   const [hoveredId, setHoveredId] = useState<number | null>(null);
   const labelledId = hoveredId ?? selectedId;
+  useEffect(() => {
+    if (!interactive) setHoveredId(null);
+    return () => { document.body.style.cursor = ""; };
+  }, [interactive]);
   const dummy = useMemo(() => new THREE.Object3D(), []);
-  const groups = useMemo(() => SIDES.map((sides) => ({ sides, members: residents.filter((resident) => resident.sides === sides) })), [residents]);
   const history = useRef<SnapshotHistory>({ receivedAt: performance.now() });
 
   useEffect(() => {
     if (!snapshot) return;
+    if (snapshot.experiment) invalidate();
     const previous = history.current.current;
     if (previous) {
       const count = Math.min(previous.residentCount, snapshot.residentCount);
@@ -586,44 +607,23 @@ function Residents({ residents, snapshot, selectedId, onSelect, interactive = tr
     history.current = { previous: history.current.current ?? snapshot, current: snapshot, receivedAt: performance.now() };
   }, [snapshot]);
 
-  useEffect(() => {
-    groups.forEach(({ sides, members }) => {
-      const mesh = fillRefs.current[sides];
-      if (!mesh) return;
-      members.forEach((resident, instanceId) => mesh.setColorAt(instanceId, new THREE.Color(resident.color)));
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    });
-  }, [groups]);
-
-  useFrame(({ camera }) => {
+  useFrame(({ camera, size }) => {
     if (!snapshot) return;
-    groups.forEach(({ sides, members }) => {
-      const fill = fillRefs.current[sides];
-      const outline = outlineRefs.current[sides];
-      const hit = hitRefs.current[sides];
-      if (!fill || !outline || !hit) return;
-      members.forEach((resident, instanceId) => {
-        const pose = interpolatedPose(history.current, resident.id);
-        if (!pose) return;
-        dummy.position.set(pose.x, RESIDENT_FILL_CENTER_Y + pose.altitude, pose.z);
-        dummy.rotation.set(0, pose.rotation, 0);
-        dummy.scale.setScalar(resident.radius);
-        dummy.updateMatrix();
-        fill.setMatrixAt(instanceId, dummy.matrix);
-        dummy.position.y = RESIDENT_OUTLINE_CENTER_Y + pose.altitude;
-        dummy.scale.setScalar(resident.radius * 1.09);
-        dummy.updateMatrix();
-        outline.setMatrixAt(instanceId, dummy.matrix);
-        dummy.position.y = 0.34 + pose.altitude;
+    if (snapshot.experiment && (landingCue.current || performance.now() - history.current.receivedAt < 110)) invalidate();
+    residents.forEach((resident, index) => {
+      const pose = interpolatedPose(history.current, resident.id);
+      if (!pose) return;
+      marks.update(index, pose);
+      if (hits.current) {
+        dummy.position.set(pose.x, 0.34 + pose.altitude, pose.z);
         const hitRadius = Math.max(1.75, resident.radius * 1.85);
         dummy.scale.set(hitRadius, 1, hitRadius);
         dummy.updateMatrix();
-        hit.setMatrixAt(instanceId, dummy.matrix);
-      });
-      fill.instanceMatrix.needsUpdate = true;
-      outline.instanceMatrix.needsUpdate = true;
-      hit.instanceMatrix.needsUpdate = true;
+        hits.current.setMatrixAt(index, dummy.matrix);
+      }
     });
+    marks.upload();
+    if (hits.current) hits.current.instanceMatrix.needsUpdate = true;
     if (selection.current) {
       if (selectedId === null || selectedId >= snapshot.residentCount) selection.current.visible = false;
       else {
@@ -631,19 +631,21 @@ function Residents({ residents, snapshot, selectedId, onSelect, interactive = tr
         const pose = interpolatedPose(history.current, selectedId);
         if (!pose) return;
         selection.current.visible = true;
-        selection.current.position.set(pose.x, 0.095 + pose.altitude, pose.z);
+        selection.current.position.set(pose.x, SELECTION_Y + pose.altitude, pose.z);
         selection.current.scale.setScalar(resident.radius * 1.27);
       }
     }
     if (airborneGroundCue.current && airborneShadowMaterial.current) {
       const selectedState = selectedId === null ? DimensionalState.OnPlane : snapshot.data[selectedId * snapshot.stride + 4];
       const pose = interpolatedPose(history.current, selectedId);
-      const airborne = selectedState === DimensionalState.OffPlane || selectedState === DimensionalState.BeingReinserted;
+      const airborne = selectedState !== DimensionalState.OnPlane;
       airborneGroundCue.current.visible = airborne && Boolean(pose);
       if (airborne && pose && selectedId !== null) {
         const resident = residents[selectedId];
         airborneGroundCue.current.position.set(pose.x, 0.102, pose.z);
-        airborneGroundCue.current.scale.setScalar(resident.radius * (1.05 + Math.min(10, pose.altitude) * 0.025));
+        const scale = resident.radius * (1.05 + Math.min(10, pose.altitude) * 0.025);
+        airborneGroundCue.current.scale.setScalar(scale);
+        if (heightGuide.current) heightGuide.current.scale.y = Math.max(0, pose.altitude - 0.09) / (6 * scale);
         airborneShadowMaterial.current.opacity = THREE.MathUtils.clamp(0.34 - pose.altitude * 0.02, 0.1, 0.31);
       }
     }
@@ -651,11 +653,13 @@ function Residents({ residents, snapshot, selectedId, onSelect, interactive = tr
       const pose = interpolatedPose(history.current, labelledId);
       hoverLabel.current.visible = Boolean(pose);
       if (pose) {
-        hoverLabel.current.position.set(pose.x, 0.28 + pose.altitude, pose.z);
-        const distanceScale = camera instanceof THREE.OrthographicCamera
-          ? 2.6
-          : THREE.MathUtils.clamp(camera.position.distanceTo(hoverLabel.current.position) / 12, 0.75, 3.2);
-        hoverLabel.current.scale.setScalar(distanceScale);
+        const label = hoverLabel.current;
+        label.position.set(pose.x, 0.1 + pose.altitude, pose.z);
+        const pixelsPerUnit = camera instanceof THREE.OrthographicCamera
+          ? camera.zoom
+          : size.height / (0.89 * camera.position.distanceTo(label.position));
+        const rise = Math.max(18 / pixelsPerUnit, 1.18);
+        label.position.add(new THREE.Vector3(0, rise, 0).applyQuaternion(camera.quaternion));
       }
     }
     if (hoverHalo.current) {
@@ -685,53 +689,32 @@ function Residents({ residents, snapshot, selectedId, onSelect, interactive = tr
 
   return (
     <group>
-      {groups.map(({ sides, members }) => (
-        <group key={sides}>
-          <instancedMesh ref={(mesh) => { outlineRefs.current[sides] = mesh; }} args={[undefined, undefined, members.length]} frustumCulled={false}>
-            <cylinderGeometry args={[1, 1, RESIDENT_OUTLINE_HEIGHT, sides]} />
-            <meshBasicMaterial color="#302b25" />
-          </instancedMesh>
-          <instancedMesh
-            ref={(mesh) => { fillRefs.current[sides] = mesh; }}
-            args={[undefined, undefined, members.length]}
-            frustumCulled={false}
-            onClick={interactive ? (event) => {
-              event.stopPropagation();
-              const resident = event.instanceId === undefined ? undefined : members[event.instanceId];
-              if (resident) onSelect(resident.id);
-            } : undefined}
-          >
-            <cylinderGeometry args={[1, 1, RESIDENT_FILL_HEIGHT, sides]} />
-            <meshStandardMaterial color="#ffffff" roughness={0.65} metalness={0} />
-          </instancedMesh>
-          <instancedMesh
-            ref={(mesh) => { hitRefs.current[sides] = mesh; }}
-            args={[undefined, undefined, members.length]}
-            frustumCulled={false}
-            onClick={interactive ? (event) => {
-              event.stopPropagation();
-              const resident = event.instanceId === undefined ? undefined : members[event.instanceId];
-              if (resident) onSelect(resident.id);
-            } : undefined}
-            onPointerOver={interactive ? (event) => {
-              event.stopPropagation();
-              const resident = event.instanceId === undefined ? undefined : members[event.instanceId];
-              setHoveredId(resident?.id ?? null);
-              document.body.style.cursor = resident ? "pointer" : "default";
-            } : undefined}
-            onPointerOut={interactive ? () => {
-              setHoveredId(null);
-              document.body.style.cursor = "default";
-            } : undefined}
-          >
-            <cylinderGeometry args={[1, 1, 0.65, Math.max(8, sides)]} />
-            <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
-          </instancedMesh>
-        </group>
-      ))}
-      <mesh ref={selection} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[1, 0.035, 8, 40]} />
-        <meshBasicMaterial color="#e3c269" toneMapped={false} depthTest={false} />
+      <mesh geometry={marks.geometry} frustumCulled={false}>
+        <meshBasicMaterial map={marks.texture} alphaTest={0.45} toneMapped={false} />
+      </mesh>
+      {interactive && (
+        <instancedMesh
+          ref={hits}
+          args={[undefined, undefined, residents.length]}
+          frustumCulled={false}
+          onPointerOver={(event) => {
+            event.stopPropagation();
+            const resident = event.instanceId === undefined ? undefined : residents[event.instanceId];
+            setHoveredId(resident?.id ?? null);
+            document.body.style.cursor = resident ? "pointer" : "default";
+          }}
+          onPointerOut={() => {
+            setHoveredId(null);
+            document.body.style.cursor = "default";
+          }}
+        >
+          <cylinderGeometry args={[1, 1, 0.65, 12]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+        </instancedMesh>
+      )}
+      <mesh ref={selection} rotation={[Math.PI / 2, 0, 0]} renderOrder={2}>
+        <torusGeometry args={[1, 0.049, 8, 64]} />
+        <meshBasicMaterial color="#bc4524" transparent toneMapped={false} depthTest={false} depthWrite={false} />
       </mesh>
       <mesh ref={hoverHalo} visible={false} rotation={[Math.PI / 2, 0, 0]} renderOrder={20}>
         <torusGeometry args={[1, 0.025, 8, 40]} />
@@ -742,62 +725,26 @@ function Residents({ residents, snapshot, selectedId, onSelect, interactive = tr
         <meshBasicMaterial ref={landingRingMaterial} color="#f0cb6e" transparent opacity={0} toneMapped={false} depthTest={false} depthWrite={false} />
       </mesh>
       <group ref={airborneGroundCue} visible={false} renderOrder={19}>
+        <group ref={heightGuide} visible={snapshot?.experiment?.stage !== "above"}>
+          <Line points={[[0, 0, 0], [0, 6, 0]]} dashed dashSize={0.24} gapSize={0.22} lineWidth={2.8} color="#bb4825" toneMapped={false} />
+        </group>
         <mesh rotation={[-Math.PI / 2, 0, 0]}>
           <circleGeometry args={[1, 40]} />
           <meshBasicMaterial ref={airborneShadowMaterial} color="#302b25" transparent opacity={0.18} depthWrite={false} toneMapped={false} />
         </mesh>
         <mesh rotation={[Math.PI / 2, 0, 0]}>
           <torusGeometry args={[1.16, 0.035, 8, 40]} />
-          <meshBasicMaterial color="#e3c269" transparent opacity={0.72} depthTest={false} depthWrite={false} toneMapped={false} />
+          <meshBasicMaterial color="#8b4c2a" transparent opacity={0.72} depthTest={false} depthWrite={false} toneMapped={false} />
         </mesh>
       </group>
       <group ref={hoverLabel} visible={false}>
-        <Billboard follow>
-          <Text
-            font={besleyFont}
-            fontSize={0.32}
-            color="#302b25"
-            outlineWidth={0.014}
-            outlineColor="#efe2c3"
-            anchorX="center"
-            anchorY="bottom"
-            position={[-0.65, 0.82, 0]}
-            renderOrder={30}
-            frustumCulled={false}
-            material-depthTest={false}
-            material-depthWrite={false}
-          >
-            {labelledId === null ? "" : residents[labelledId]?.name ?? ""}
-          </Text>
-        </Billboard>
+        {labelledId !== null && (
+          <Html center zIndexRange={[3, 2]} style={{ pointerEvents: "none" }}>
+            <span className="atlas-name">{residents[labelledId]?.name}</span>
+          </Html>
+        )}
       </group>
     </group>
-  );
-}
-
-function BuildingLabels({ buildings }: { buildings: Venue[] }) {
-  return (
-    <AltitudeLayer min={12} max={132}>
-      {buildings.filter((building) => building.kind !== "home").map((building) => (
-        <Text
-          key={building.id}
-          font={besleyFont}
-          fontSize={1.35}
-          color="#302b25"
-          anchorX="center"
-          anchorY="middle"
-          position={[building.center.x, 0.07, building.center.z]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          maxWidth={building.size.x - 1}
-          textAlign="center"
-          renderOrder={12}
-          material-depthTest={false}
-          material-depthWrite={false}
-        >
-          {building.shortName.toUpperCase()}
-        </Text>
-      ))}
-    </AltitudeLayer>
   );
 }
 
@@ -866,8 +813,8 @@ function BoundaryEditHighlight({
   );
 }
 
-function GroundInteraction({ world, mode, tool, residentRadius, activationVerb, onApply, onBoundaryEdit, onSelectNear }: { world: WorldStatic; mode: ExperienceMode; tool: InterventionTool; residentRadius?: number; activationVerb: "Click" | "Tap"; onApply: (point: Vec2) => void; onBoundaryEdit: (action: BoundaryEditAction, point: Vec2) => void; onSelectNear: (point: Vec2) => void }) {
-  const [placementPreview, setPlacementPreview] = useState<{ point: Vec2; valid: boolean; reason: string }>();
+function GroundInteraction({ world, mode, tool, residents, snapshot, carriedId, activationVerb, onApply, onBoundaryEdit, onSelectNear }: { world: WorldStatic; mode: ExperienceMode; tool: InterventionTool; residents: ResidentStatic[]; snapshot?: RenderSnapshot; carriedId: number | null; activationVerb: "Click" | "Tap"; onApply: (point: Vec2) => void; onBoundaryEdit: (action: BoundaryEditAction, point: Vec2) => void; onSelectNear: (point: Vec2) => void }) {
+  const [placementPoint, setPlacementPoint] = useState<Vec2>();
   const [boundaryCandidate, setBoundaryCandidate] = useState<BoundaryEditCandidate>();
   const boundaryCandidateRef = useRef<BoundaryEditCandidate | undefined>(undefined);
   const pendingBoundaryCandidate = useRef<BoundaryEditCandidate | undefined>(undefined);
@@ -881,10 +828,11 @@ function GroundInteraction({ world, mode, tool, residentRadius, activationVerb, 
   const selectable = interactionIntent === "select";
   const boundaryDistance = activationVerb === "Tap" ? 6 : 4;
   const makePlacementPreview = (point: Vec2) => {
-    if (!residentRadius) return { point, valid: false, reason: "Select a lifted citizen first." };
-    const valid = !wallCollision(point, residentRadius * 1.09, world.walls);
-    return { point, valid, reason: valid ? `${activationVerb} to return the citizen here.` : "This position overlaps a boundary." };
+    if (!snapshot || carriedId === null) return { point, valid: false, reason: "Select a lifted citizen first." };
+    const issue = previewLandingIssue(world, residents, snapshot, carriedId, point);
+    return { point, valid: !issue, reason: issue ?? `${activationVerb} to return the citizen here.` };
   };
+  const placementPreview = placementPoint && placementActive ? makePlacementPreview(placementPoint) : undefined;
   const clearBoundarySwap = useCallback(() => {
     if (boundarySwapTimer.current !== undefined) window.clearTimeout(boundarySwapTimer.current);
     boundarySwapTimer.current = undefined;
@@ -924,7 +872,7 @@ function GroundInteraction({ world, mode, tool, residentRadius, activationVerb, 
 
   useEffect(() => {
     replaceBoundaryCandidate(undefined);
-    setPlacementPreview(undefined);
+    setPlacementPoint(undefined);
   }, [boundaryEditing, placementActive, replaceBoundaryCandidate, world.topologyVersion]);
 
   useEffect(() => () => clearBoundarySwap(), [clearBoundarySwap]);
@@ -938,12 +886,13 @@ function GroundInteraction({ world, mode, tool, residentRadius, activationVerb, 
           if (!boundaryEditing && !placementActive && !selectable) return;
           pointerDown.current = { x: event.clientX, y: event.clientY };
         }}
+        onPointerLeave={() => { if (activationVerb === "Click") setPlacementPoint(undefined); }}
         onPointerMove={(event: ThreeEvent<PointerEvent>) => {
           const point = { x: event.point.x, z: event.point.z };
           if (boundaryEditing && activationVerb === "Click") {
             updateDesktopBoundaryCandidate(resolveBoundaryEditCandidate(world, point, boundaryDistance));
           }
-          else if (placementActive) setPlacementPreview(makePlacementPreview(point));
+          else if (placementActive) setPlacementPoint(point);
         }}
         onPointerUp={(event: ThreeEvent<PointerEvent>) => {
           if ((!boundaryEditing && !placementActive && !selectable) || !pointerDown.current) return;
@@ -961,9 +910,9 @@ function GroundInteraction({ world, mode, tool, residentRadius, activationVerb, 
           }
           const preview = makePlacementPreview({ x: event.point.x, z: event.point.z });
           if (distance < (activationVerb === "Tap" ? 14 : 5) && preview.valid) {
-            setPlacementPreview(undefined);
+            setPlacementPoint(undefined);
             onApply(preview.point);
-          } else setPlacementPreview(preview);
+          } else setPlacementPoint(preview.point);
         }}
       >
         <planeGeometry args={[world.bounds.maxX - world.bounds.minX, world.bounds.maxZ - world.bounds.minZ]} />
@@ -975,9 +924,11 @@ function GroundInteraction({ world, mode, tool, residentRadius, activationVerb, 
             <ringGeometry args={[1.25, 1.45, 40]} />
             <meshBasicMaterial color={placementPreview.valid ? "#3f716b" : "#b9654a"} toneMapped={false} />
           </mesh>
-          <Text font={besleyFont} fontSize={0.62} color={placementPreview.valid ? "#315d57" : "#8b3f32"} anchorX="center" anchorY="bottom" rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, -1.8]}>
-            {placementPreview.reason}
-          </Text>
+          <Html center zIndexRange={[7, 5]} style={{ pointerEvents: "none" }}>
+            <span className={`atlas-placement${placementPreview.valid ? "" : " is-invalid"}`}>
+              {placementPreview.reason}
+            </span>
+          </Html>
         </group>
       )}
       {boundaryEditing && boundaryCandidate && (
@@ -1000,7 +951,10 @@ function GroundInteraction({ world, mode, tool, residentRadius, activationVerb, 
 function Scene(props: SceneProps) {
   const controls = useRef<any>(null);
   const manualLookUntil = useRef(0);
-  const orbitEnabled = props.experience.cameraMode !== "native";
+  const experiment = props.snapshot?.experiment;
+  const centre = experiment?.origin ?? props.venueFocus?.center;
+  const focusedVenue = centre && props.world.buildings.find(v => v.center.x === centre.x && v.center.z === centre.z);
+  const orbitEnabled = !experiment && props.experience.cameraMode !== "native";
   const surveyOrbit = props.experience.cameraMode === "survey" || props.experience.cameraMode === "framed";
   const constrainSurveyOrbit = () => {
     const orbit = controls.current;
@@ -1036,37 +990,30 @@ function Scene(props: SceneProps) {
   return (
     <>
       <CameraSet projection={props.experience.projection} />
-      <fog attach="fog" args={["#c8c0aa", 280, 500]} />
-      <ambientLight intensity={0.72} color="#fff8e8" />
-      <hemisphereLight intensity={0.52} color="#fff7df" groundColor="#4c514d" />
-      <directionalLight position={[-35, 55, 22]} intensity={1.45} color="#fff2ce" castShadow={props.quality !== "lite"} shadow-mapSize={[1536, 1536]} shadow-camera-far={180} shadow-camera-left={-80} shadow-camera-right={80} shadow-camera-top={62} shadow-camera-bottom={-62} />
-      <Suspense fallback={null}>
-        {props.world.surfaces.map((surface, layer) => <SurfaceMesh key={surface.id} surface={surface} layer={layer} />)}
-      </Suspense>
-      {props.world.walls.map((wall) => <Boundary key={wall.id} wall={wall} />)}
-      <PortalTicks world={props.world} />
-      <StreetLabels surfaces={props.world.surfaces} />
-      <PlaceLabels world={props.world} />
-      <BuildingLabels buildings={props.world.buildings} />
-      <DestinationPulse world={props.world} snapshot={props.snapshot} selectedId={props.experience.selectedResidentId} />
-      {props.previewTarget && <TargetPreviewMarker point={props.previewTarget} />}
+      <Atlas world={props.world} quality={props.quality} />
+      {focusedVenue && <VenueDetail venue={focusedVenue} rehearsal={!!experiment} /> }
+      <Boundaries world={props.world} />
+      {!experiment && <DestinationPulse world={props.world} snapshot={props.snapshot} selectedId={props.experience.selectedResidentId} />}
+      {props.previewTarget && !experiment && <TargetPreviewMarker point={props.previewTarget} />}
+      {experiment && props.snapshot && <ExperimentMarks snapshot={props.snapshot} />}
       <Residents
         residents={props.residents}
         snapshot={props.snapshot}
-        selectedId={props.experience.selectedResidentId}
-        onSelect={props.onSelect}
-        interactive={props.experience.carriedResidentId === null && props.experience.mode !== "intervene" && !(["cut", "seal", "reinsert"] as string[]).includes(props.experience.interventionTool)}
+        selectedId={experiment?.residentId ?? props.experience.selectedResidentId}
+        interactive={!experiment && props.experience.carriedResidentId === null && props.experience.mode === "explore" && !(["cut", "seal", "reinsert"] as string[]).includes(props.experience.interventionTool)}
       />
-      <GroundInteraction
+      {!experiment && <GroundInteraction
         world={props.world}
         mode={props.experience.mode}
         tool={props.experience.interventionTool}
-        residentRadius={props.experience.selectedResidentId === null ? undefined : props.residents[props.experience.selectedResidentId]?.radius}
+        residents={props.residents}
+        snapshot={props.snapshot}
+        carriedId={props.experience.carriedResidentId}
         activationVerb={props.activationVerb ?? "Click"}
         onApply={props.onWorldPoint}
         onBoundaryEdit={props.onBoundaryEdit}
         onSelectNear={selectNearestResident}
-      />
+      />}
       <OrbitControls
         ref={controls}
         makeDefault
@@ -1076,6 +1023,8 @@ function Scene(props: SceneProps) {
         maxDistance={surveyOrbit ? SURVEY_MAX_DISTANCE : 80}
         maxPolarAngle={THREE.MathUtils.degToRad(surveyOrbit ? SURVEY_MAX_POLAR_DEGREES : 75)}
         minPolarAngle={THREE.MathUtils.degToRad(surveyOrbit ? SURVEY_MIN_POLAR_DEGREES : 12)}
+        screenSpacePanning={false}
+        touches={{ ONE: surveyOrbit ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE }}
         enableDamping
         dampingFactor={0.09}
         mouseButtons={{ LEFT: surveyOrbit ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }}
@@ -1092,6 +1041,7 @@ function Scene(props: SceneProps) {
         cameraInput={props.cameraInput}
         frameSignal={props.frameSignal}
         resetSignal={props.resetSignal}
+        venueFocus={props.venueFocus}
         restorePose={props.restorePose}
         restorePoseSignal={props.restorePoseSignal}
         controls={controls}
@@ -1103,18 +1053,46 @@ function Scene(props: SceneProps) {
 }
 
 export function FlatworldScene(props: SceneProps) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [renderer, setRenderer] = useState<THREE.WebGLRenderer | "failed">();
+  const failed = renderer === "failed";
+
+  useLayoutEffect(() => {
+    const element = canvas.current;
+    if (!element || failed) return;
+    const lost = (event: Event) => {
+      event.preventDefault();
+      setRenderer("failed");
+    };
+    // Start on the actual canvas before Fiber measures it. Renderer creation
+    // otherwise runs inside an async configure() outside React error boundaries.
+    element.addEventListener("webglcontextlost", lost);
+    try {
+      const options = { alpha: true, antialias: true, powerPreference: "high-performance" } as const;
+      const context = element.getContext("webgl2", options) as WebGL2RenderingContext | null;
+      if (!context || context.isContextLost()) setRenderer("failed");
+      else setRenderer(new THREE.WebGLRenderer({ canvas: element, context, ...options }));
+    } catch {
+      setRenderer("failed");
+    }
+    return () => element.removeEventListener("webglcontextlost", lost);
+  }, [failed]);
+
+  if (failed) return <MapRecovery {...props} onRetry={() => setRenderer(undefined)} />;
   return (
     <Canvas
-      id="flatworld-canvas"
+      ref={canvas}
+      style={renderer ? undefined : { display: "none" }}
+      flat
+      id={props.snapshot?.experiment ? "experiment-canvas" : "flatworld-canvas"}
       // Keep simulation state live, but do not draw a hidden 3D view behind
       // Native vision or long-form reading. Returning resumes the frame loop.
-      frameloop={props.renderActive === false ? "never" : "always"}
-      tabIndex={0}
-      aria-label="Interactive map of Flatland"
+      frameloop={props.renderActive === false ? "never" : props.snapshot?.experiment ? "demand" : "always"}
+      tabIndex={props.snapshot?.experiment ? -1 : 0}
+      aria-label={props.snapshot?.experiment ? "Soren and the Closed Room" : "Interactive map of Flatland"}
       onContextMenu={(event) => event.preventDefault()}
-      shadows={props.quality !== "lite"}
       dpr={props.quality === "cinematic" ? [1, 2] : [1, 1.5]}
-      gl={{ alpha: true, antialias: true, powerPreference: "high-performance", toneMapping: THREE.AgXToneMapping }}
+      gl={renderer}
     >
       <Scene {...props} />
     </Canvas>

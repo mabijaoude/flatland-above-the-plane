@@ -1,10 +1,12 @@
 /// <reference lib="webworker" />
 import type { SimCommand, WorkerMessage } from "../types";
+import { ClosedRoomExperiment } from "./experiment";
 import { FlatworldSimulation } from "./simulation";
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
-let simulation = new FlatworldSimulation(1884);
-let lastEventCount = 0;
+const simulation = new FlatworldSimulation(1884);
+let experiment: ClosedRoomExperiment | undefined;
+let lastEventId: number | undefined;
 let initialized = false;
 const STEP_INTERVAL_MS = 1000 / 30;
 const SNAPSHOT_INTERVAL_MS = 1000 / 15;
@@ -17,6 +19,7 @@ function snapshot() {
   const current = simulation.snapshot();
   post({
     type: "snapshot",
+    experiment: experiment?.status,
     tick: current.tick,
     timeMinutes: current.timeMinutes,
     day: current.day,
@@ -28,14 +31,15 @@ function snapshot() {
 }
 
 function events() {
-  if (simulation.events.length === lastEventCount) return;
+  const latestId = simulation.events.at(-1)?.id;
+  if (latestId === lastEventId) return;
   post({ type: "events", events: simulation.events });
-  lastEventCount = simulation.events.length;
+  lastEventId = latestId;
 }
 
 function ready() {
   post({ type: "ready", world: simulation.world, residents: simulation.getResidentStatics(), events: simulation.events });
-  lastEventCount = simulation.events.length;
+  lastEventId = simulation.events.at(-1)?.id;
 }
 
 function result(command: SimCommand["type"], response: { ok: boolean; message: string }, residentId?: number, requestId?: number) {
@@ -49,12 +53,31 @@ function publishMutation(response: { ok: boolean }) {
 }
 
 scope.onmessage = ({ data: command }: MessageEvent<SimCommand>) => {
+  if (experiment && command.type !== "experiment") {
+    result(command.type, { ok: false, message: "Leave the experiment to change or save your town." });
+    return;
+  }
   switch (command.type) {
     case "initialize":
-      simulation.initialize(command.seed);
+      if (command.experiment) experiment = new ClosedRoomExperiment(simulation, command.seed);
+      else simulation.initialize(command.seed);
       initialized = true;
       ready();
       snapshot();
+      break;
+    case "experiment":
+      if (!experiment) {
+        result(command.type, { ok: false, message: "Open a temporary experiment first." });
+      } else if (command.action === "reset") {
+        experiment = new ClosedRoomExperiment(simulation);
+        ready();
+        snapshot();
+      } else {
+        const response = experiment.act(command.action, command.reducedMotion);
+        snapshot();
+        events();
+        result(command.type, response, experiment.status.residentId);
+      }
       break;
     case "begin-resident-control": {
       const response = simulation.beginControl(command.residentId);
@@ -100,7 +123,7 @@ scope.onmessage = ({ data: command }: MessageEvent<SimCommand>) => {
       simulation.rotateLifted(command.residentId, command.radians);
       break;
     case "drop": {
-      const response = simulation.drop(command.residentId, command.target, command.reducedMotion);
+      const response = simulation.drop(command.residentId, command.target, command.reducedMotion, command.venueId);
       if (!response.ok) result(command.type, response, command.residentId);
       publishMutation(response);
       break;
@@ -158,15 +181,23 @@ scope.onmessage = ({ data: command }: MessageEvent<SimCommand>) => {
 
 setInterval(() => {
   if (!initialized) return;
+  if (experiment) {
+    if (!experiment.moving) return;
+    // Always publish the settled frame, even between regular animation samples.
+    if (experiment.step()) snapshot();
+    simulation.takeCompletedDrops();
+    events();
+    return;
+  }
   simulation.step();
   const completedDrops = simulation.takeCompletedDrops();
   if (completedDrops.length) snapshot();
   events();
   completedDrops.forEach((completion) => {
-    result("drop", { ok: true, message: completion.message }, completion.residentId);
+    result("drop", completion, completion.residentId);
   });
 }, STEP_INTERVAL_MS);
 
 setInterval(() => {
-  if (initialized) snapshot();
+  if (initialized && (!experiment || experiment.moving)) snapshot();
 }, SNAPSHOT_INTERVAL_MS);

@@ -42,7 +42,6 @@ type CitizenActionPanelProps = {
   residents: ResidentStatic[];
   stage: CitizenActionStage;
   summary: string;
-  destination: string;
   dimensionalState: DimensionalState;
   followed: boolean;
   camera: CameraMode;
@@ -71,7 +70,6 @@ export function CitizenActionPanel({
   residents,
   stage,
   summary,
-  destination,
   dimensionalState,
   followed,
   camera,
@@ -98,8 +96,8 @@ export function CitizenActionPanel({
     <div className="action-section citizen-action-panel" data-stage={stage}>
       {stage === "choose" && !compactSelection && (
         <label>
-          Citizen
-          <select value={resident.id} onChange={(event) => onSelect(Number(event.target.value))}>
+          <select aria-label="Switch citizen" value="" onChange={(event) => onSelect(Number(event.target.value))}>
+            <option disabled value="">Switch citizen…</option>
             {residents.map((candidate) => (
               <option key={candidate.id} value={candidate.id}>
                 {candidate.name} · {candidate.role}
@@ -112,7 +110,7 @@ export function CitizenActionPanel({
       {stage !== "carry" && (
         <p className="action-citizen-summary">
           <strong>{stage === "direct" ? "Their routine is paused while you control them." : summary}</strong>
-          <span>{resident.sides} sides · {stage === "direct" ? resident.role : destination}</span>
+          <span>{resident.sides} sides · {resident.role}</span>
         </p>
       )}
 
@@ -135,6 +133,11 @@ export function CitizenActionPanel({
               <kbd>C</kbd>
             </button>
           </div>
+          {followed && !compactSelection && (
+            <button className="join-choice" aria-keyshortcuts="V" onClick={() => onSetCamera("native")}>
+              <ScanLine /><span>Native vision<small>See the line of sight inside the plane.</small></span><kbd>V</kbd>
+            </button>
+          )}
           {dimensionalState === DimensionalState.OnPlane && !compactSelection && (
             <button className="join-choice create-choice" onClick={onOpenCreator}>
               <UserRoundPlus />
@@ -187,7 +190,7 @@ export function CitizenActionPanel({
           </div>
           <p className={`carry-hint${falling ? " is-falling" : ""}`}>
             <strong>{falling ? `${resident.name} is falling.` : `${resident.name} is in hand.`}</strong>{" "}
-            {falling ? "Height is closing until they meet the plane again." : "Move above Flatland, then place them with either option below."}
+            {falling ? "Height is closing until they meet the plane again." : "Move above Flatland or choose a landing point below."}
           </p>
           {!compactSelection && !falling && (
             <div className="action-control-hint" aria-label="Carrying controls">

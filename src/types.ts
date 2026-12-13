@@ -202,7 +202,19 @@ export type ResidentTelemetry = {
   needs: ResidentNeeds;
 };
 
+export type ExperimentAction = "walk" | "lift" | "cross" | "return" | "reset";
+export type ExperimentStatus = {
+  stage: "inside" | "walking" | "blocked" | "lifting" | "above" | "crossing" | "across" | "returning" | "outside" | "error";
+  residentId: number;
+  origin: Vec2;
+  target: Vec2;
+  boundaryUnchanged: boolean;
+  planarRoute: boolean;
+  message: string;
+};
+
 export type RenderSnapshot = {
+  experiment?: ExperimentStatus;
   tick: number;
   timeMinutes: number;
   day: number;
@@ -339,7 +351,8 @@ export type ResidentSteeringIntent = {
 };
 
 export type SimCommand =
-  | { type: "initialize"; seed: number }
+  | { type: "initialize"; seed: number; experiment?: boolean }
+  | { type: "experiment"; action: ExperimentAction; reducedMotion?: boolean }
   | { type: "begin-resident-control"; residentId: number; requestId: number }
   | ({ type: "set-resident-input" } & ResidentControlIntent)
   | ({ type: "set-resident-steering" } & ResidentSteeringIntent)
@@ -349,7 +362,7 @@ export type SimCommand =
   | { type: "lift"; residentId: number }
   | { type: "move-lifted"; residentId: number; target: Vec2; altitude?: number }
   | { type: "rotate-lifted"; residentId: number; radians: number }
-  | { type: "drop"; residentId: number; target?: Vec2; reducedMotion?: boolean }
+  | { type: "drop"; residentId: number; target?: Vec2; venueId?: number; reducedMotion?: boolean }
   | { type: "reinsert"; residentId: number; target: Vec2 }
   | { type: "cut-at"; target: Vec2 }
   | { type: "seal-at"; target: Vec2 }
@@ -361,7 +374,7 @@ export type SimCommand =
 
 export type WorkerMessage =
   | { type: "ready"; world: WorldStatic; residents: ResidentStatic[]; events: SimEvent[] }
-  | { type: "snapshot"; tick: number; timeMinutes: number; day: number; stride: number; residentCount: number; telemetry: ResidentTelemetry[]; buffer: ArrayBuffer }
+  | ({ type: "snapshot"; buffer: ArrayBuffer } & Omit<RenderSnapshot, "data">)
   | { type: "world-changed"; world: WorldStatic }
   | { type: "residents-changed"; residents: ResidentStatic[] }
   | { type: "events"; events: SimEvent[] }

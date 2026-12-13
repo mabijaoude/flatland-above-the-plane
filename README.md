@@ -6,6 +6,8 @@
 
 **Live website: [flatland.codefactory.synology.me](https://flatland.codefactory.synology.me/)** · No sign-up · Browser-local saves · Complete illustrated book included
 
+**In this checkout** · [See the redesigned town and the Closed Room](docs/REDESIGN.md) or [run it locally](#run-locally). The live link and screenshots below describe the published v0.2.0 release.
+
 [The experience](#the-experience) · [Mathematical roots](#the-mathematical-roots) · [History and society](#the-book-and-its-society) · [Run locally](#run-locally) · [Contribute](#contributing-and-security)
 
 [![An angled overview of Flatland's engraved, parchment-coloured town, with labelled streets, geometric citizens, and the town controls.](docs/images/town-overview.jpg)](https://flatland.codefactory.synology.me/)

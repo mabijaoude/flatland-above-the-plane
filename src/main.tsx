@@ -7,5 +7,6 @@ import "@fontsource/source-sans-3/latin-500.css";
 import "@fontsource/source-sans-3/latin-600.css";
 import "./styles.css";
 import App from "./App";
+import "./components/town.css";
 
 createRoot(document.getElementById("root")!).render(<App />);

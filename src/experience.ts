@@ -8,6 +8,8 @@ export type AppOverlay =
   | "gazette"
   | "book"
   | "about"
+  | "study"
+  | "rooms"
   | "help"
   | "confirm-recall"
   | "confirm-reset"
