@@ -1,63 +1,55 @@
 # Flatland: Above the Plane
 
-**A living two-dimensional town. An impossible third direction. An 1884 thought experiment you can play.**
+**Can you get someone out of a room without opening the door?**
 
-## [Explore Flatland in your browser →](https://flatland.codefactory.synology.me/)
+[Play Flatland](https://flatland.codefactory.synology.me/) · [What changed in v2.0.0](#the-astra-63-update) · [Why Flatland?](#why-flatland) · [Run locally](#run-locally) · [Contribute](#contributing-and-security)
 
-**Live website: [flatland.codefactory.synology.me](https://flatland.codefactory.synology.me/)** · No sign-up · Browser-local saves · Complete illustrated book included
+[![Flatland's illustrated title page. The Sphere hangs above the town, beside the choices to explore freely or try the Closed Room.](docs/images/v2-title.jpg)](https://flatland.codefactory.synology.me/)
 
-**In this checkout** · [See the redesigned town and the Closed Room](docs/REDESIGN.md) or [run it locally](#run-locally). The live link and screenshots below describe the published v0.2.0 release.
+Draw a square on paper. Imagine living inside it, with no way to move off the page. Every route out crosses a line. Now imagine a hand lifting you off the paper and setting you down outside. What would someone watching from inside the square have seen?
 
-[The experience](#the-experience) · [Mathematical roots](#the-mathematical-roots) · [History and society](#the-book-and-its-society) · [Run locally](#run-locally) · [Contribute](#contributing-and-security)
+*Flatland: Above the Plane* lets you try that experiment in a town of moving geometric citizens. It grew out of Edwin A. Abbott’s 1884 novella *Flatland: A Romance of Many Dimensions*. The question that keeps us coming back is the one the Square asks his teacher. **What if we’re the ones missing a direction?**
 
-[![An angled overview of Flatland's engraved, parchment-coloured town, with labelled streets, geometric citizens, and the town controls.](docs/images/town-overview.jpg)](https://flatland.codefactory.synology.me/)
+## The Astra 6.3 update
 
-*Town view in the running application. [Open the live town](https://flatland.codefactory.synology.me/) or explore the screenshots below.*
+The original [v0.2.0 release](https://github.com/mabijaoude/flatland-above-the-plane/releases/tag/v0.2.0) already had a living town, a way to lift its citizens and the complete illustrated book. Its tour taught you how to cut a wall and undo the change. To discover what happens when the wall stays sealed, you had to put several tools together yourself.
 
-Flatland: Above the Plane is an independent, interactive adaptation of Edwin A. Abbott's *Flatland: A Romance of Many Dimensions*. Follow the citizens of a geometric town, see the world from inside their plane, and discover why a sealed room is only sealed to someone without another direction to move in.
+**v2.0.0 was a quick visual and UX iteration with Astra 6.3.** The purpose is the same. The biggest change is where the experiment starts. You can now go straight from the title page to the Closed Room, see why walking fails, then watch the same citizen leave through a direction the town doesn’t have. Free exploration is still one click away.
 
-It is a small exploratory sandbox, not a competitive game or a full reconstruction of Victorian society. You do not need to know the book—or any advanced mathematics—to begin.
+| Original experience · v0.2.0 | Updated experience · v2.0.0 |
+| --- | --- |
+| [![The original welcome dialog over the town](docs/images/v0.2.0-title.jpg)](docs/images/v0.2.0-title.jpg) | [![The new illustrated opening with a direct route to the experiment](docs/images/v2-title.jpg)](docs/images/v2-title.jpg) |
+| The welcome dialog introduced the controls. | The title page poses the question and lets you choose how to explore it. |
+| [![Original street map with an introductory panel](docs/images/v0.2.0-town.jpg)](docs/images/v0.2.0-town.jpg) | [![The new atlas shows the whole town with street names, building symbols and gaps for doorways](docs/images/v2-town.jpg)](docs/images/v2-town.jpg) |
+| The first view cropped the outer neighbourhoods. | The atlas fits the town on screen. Fine ink lines show where a wall ends and an opening begins. |
+| [![The original view of Soren lifted above the ground](docs/images/v0.2.0-lift.jpg)](docs/images/v0.2.0-lift.jpg) | [![The updated lift with a dashed projection to the plane and a named landing destination](docs/images/v2-lift.jpg)](docs/images/v2-lift.jpg) |
+| You steered Soren and chose a landing point by eye. | A dashed line connects him to the plane. Choose an exact point or send him to a named building. |
+
+The left column shows the public site just before the update. Both sets are [browser captures at the same size](docs/images/README.md). [Design notes and mobile examples](docs/REDESIGN.md) cover the changes in more detail.
 
 ## The experience
 
-### Start with a three-minute visit
+### Try two ways out
 
-1. **[Open the live demo](https://flatland.codefactory.synology.me/)** and choose **Take the 90-second tour**. It introduces the town, a resident's routine, Native vision, wall editing, and undo.
-2. **Try the extra direction.** Select a citizen, choose **Pick up**, then **Choose exact spot** to return them to a clear point on the other side of a boundary. The **Controls & shortcuts** help explains the Closed Room experiment: leave its wall intact and bypass it through height.
-3. **Connect the experiment to the book.** Open **Source and context** from the information button, then jump directly to sections 17 and 19—or use **Read Flatland** to start at the beginning.
+**Keep the wall sealed.** Choose **Try the Closed Room**. Ask Soren to walk out, lift him, carry him across and lower him to the street. The simulation checks his landing and compares the walls and doorways before and after the trip. The experiment runs in a separate town, so you can leave halfway through without disturbing your save.
 
-Every visit can be different: watch the town run, intervene in its routes, create a citizen, or simply read.
+[![Soren is above the Closed Room. The boundary is unchanged and the town still has no planar route out.](docs/redesign/sealed-room.jpg)](docs/redesign/sealed-room.jpg)
 
-### Two viewpoints, one world
+**Change the wall.** Choose **Explore freely**, pause the clock, then open **Buildings → Tea Room**. Seal the south entrance. Bring a few citizens inside, open the north wall and follow one as you resume time. This time the citizens can leave on their own. The room has changed.
 
-| Lift beyond the plane | See from within it |
-| --- | --- |
-| [![A selected citizen lifted above the planar town, with carrying controls and the option to choose a precise return point.](docs/images/dimensional-lift.jpg)](docs/images/dimensional-lift.jpg) | [![Native vision replaces the overhead map with the restricted view of a citizen in the plane; the guided visit explains the change in perception.](docs/images/native-vision.jpg)](docs/images/native-vision.jpg) |
-| **Dimensional intervention.** Pick up a citizen, move outside the plane, and return without cutting through a wall. | **Native vision.** Trade the map's privileged overview for a deliberately restricted, wall-occluded view. |
+On desktop, select a citizen and press **F** to follow, **E** to pick up or **C** to take control. Press **V** while following or controlling someone to try **Native vision**. On a phone the movement pad stays under your right thumb while you choose a landing spot. There’s also a 90-second tour.
 
-| Read the original | Explore the ideas |
-| --- | --- |
-| [![The built-in book reader showing section 17, chapter navigation, text-size controls, and the retained Project Gutenberg notice.](docs/images/illustrated-book.jpg)](docs/images/illustrated-book.jpg) | [![The Source and context page explains the locked-room analogy, the distinction between the playable 3D intervention and the hypothetical 4D extension, and links to the source text.](docs/images/source-and-context.jpg)](docs/images/source-and-context.jpg) |
-| **The complete illustrated book.** Read every chapter, resize the text, and return to your saved passage. | **Mathematics and social context.** See what comes from Abbott, what the adaptation adds, and what it deliberately leaves behind. |
+### Turn the question around
 
-*Select a screenshot to inspect it at full size. Capture instructions and source notes are in [docs/images](docs/images/README.md).*
+Move the slider in **The 4D analogy**. A Flatlander encounters a growing and shrinking circle as a sphere passes through the plane. Beside it, a sphere appears and disappears inside a sealed box. That’s the section we would see if a hypothetical four-dimensional hypersphere passed through our space.
 
-### What you can do
+[![Paired cross-sections compare a sphere passing through Flatland and a hypersphere passing through ordinary space.](docs/redesign/sections.jpg)](docs/redesign/sections.jpg)
 
-- **Survey a living town:** homes, workplaces, civic buildings, public spaces, and autonomous residents with schedules, needs, and destinations.
-- **Find, follow, or control a citizen:** search by name, role, present intent, or destination; observe their routine or move them yourself.
-- **Change boundaries:** remove a wall or seal an opening and watch affected routes replan. Undo restores your plane edits.
-- **Lift and return a resident:** use an extra direction unavailable to the town's inhabitants. Ordinary movement and collision remain two-dimensional.
-- **Create your own citizen:** choose a name and geometry, then join the same home, work, and persistence systems as the original population.
-- **Read and investigate:** the full illustrated novella, chapter navigation, remembered reading size and position, and a dedicated source-and-context page.
-
-The town's **Gazette** reports recent events. The town menu includes save/restore, projection, pause, speed, and visual-detail controls. Versioned browser-local saves retain topology, routines, created citizens, and camera state; no account or server-side save is required.
-
-Desktop shortcuts appear in context: `E` picks up the selected citizen, `F` follows, `T` opens wall editing, `Ctrl`/`⌘` + `Z` undoes a plane change, and `Space` places and releases a carried citizen. Phones and tablets use touch-oriented controls. See [accessibility and limits](#privacy-accessibility-and-limits) before assuming every desktop interaction has equivalent assistive-technology coverage.
+Open **Historical notes** to jump to sections 17 and 19, or **Read the book** for the complete illustrated text. The reader remembers your passage and text size. There is no account or required reading.
 
 ## Why Flatland?
 
-The simulation keeps its world authoritative in two dimensions: citizens, streets, buildings, walls, doors, routes, and interventions all exist on one plane. The visitor can survey that plane from three-dimensional space and test what one additional direction makes possible.
+Abbott gives the Square a teacher who knows what it means to see one dimension further. When the Square suggests the same limit might apply to his teacher, the Sphere refuses to follow his own argument. The reader gets to make the same mistake twice, first by looking down on the Square and then by siding with the Sphere.
 
 This project takes both sides of *Flatland* seriously. The book is a mathematical thought experiment about dimensions, but it is also a satire narrated from within a rigid society organized by sex, geometric form, and inherited class. The application makes the dimensional argument playable while keeping the book's social system in its historical and critical context rather than reproducing it as the rules of the simulated town.
 
@@ -77,19 +69,19 @@ A resident of a plane may move along `x` and `y`, but not along `z`. A three-dim
 
 ### The locked-room argument
 
-Treat Flatland as the plane `z = 0`. A simple closed curve in that plane separates an inside from an outside. A resident who must remain at `z = 0` cannot move between those regions without crossing the curve. A three-dimensional visitor can instead:
+Treat Flatland as the plane `z = 0`. A simple closed curve in that plane separates an inside from an outside. A resident who must remain at `z = 0` cannot move between those regions without crossing the curve. A three-dimensional visitor has another option.
 
-1. lift the resident away from the plane by changing `z`;
-2. move across the boundary while outside the plane; and
-3. return the resident to `z = 0` on the other side.
+1. Lift the resident away from the plane by changing `z`.
+2. Move across the boundary while outside the plane.
+3. Return the resident to `z = 0` on the other side.
 
 The wall has not been opened or crossed. It was bypassed through a direction unavailable to the resident.
 
 Abbott develops this reasoning through the Sphere's demonstrations to the Square. In section 17, the Sphere enters a locked cupboard from outside the plane, removes a tablet, and lifts the Square into Spaceland. In section 19, the Square extends the pattern and asks whether a being with access to a fourth spatial direction could enter a sealed three-dimensional room without passing through its doors, windows, or walls.
 
-The corresponding idealized model places ordinary space at `w = 0`. A four-dimensional path could leave that space, move around a closed three-dimensional surface, and return on its other side. This conclusion depends on the barrier being confined to the lower-dimensional space. It is a geometric analogy—not evidence that a traversable fourth spatial dimension or higher-dimensional visitors exist in nature.
+The corresponding idealized model places ordinary space at `w = 0`. A four-dimensional path could leave that space, move around a closed three-dimensional surface, and return on its other side. This conclusion depends on the barrier being confined to the lower-dimensional space. The geometry alone cannot tell us whether such visitors exist in nature.
 
-The application's Closed Room rescue is an interactive synthesis of Abbott's cupboard demonstration and the Square's lift. It is not a scene reproduced word-for-word from the novella. The 2D-to-3D case is playable; the 3D-to-4D case is explained but not simulated.
+The application's Closed Room rescue is an interactive synthesis of Abbott's cupboard demonstration and the Square's lift. It is not a scene reproduced word-for-word from the novella. The 2D-to-3D rescue is playable. The 4D comparison models mathematical cross-sections and leaves the existence of a fourth spatial direction an open question.
 
 ### Perception from inside and outside the plane
 
@@ -117,7 +109,7 @@ For the detailed chapter references, source-versus-project map, and historical s
 
 ## How this adaptation responds
 
-The simulation takes the dimensional thought experiment from the book, not its social hierarchy.
+The town gives each citizen a routine and a destination. Their shape determines how they fit through a gap. It has no bearing on what they may learn or become.
 
 | Element | In Abbott's text | In this project |
 | --- | --- | --- |
@@ -137,7 +129,7 @@ Inside the application, **Source and context** opens a dedicated explanation of 
 - Spatial-hash avoidance and explicit AI/player control transitions
 - Two-dimensional collision and intervention rules independent of the 3D camera
 - Versioned browser-local persistence
-- Blender-authored planar materials baked to compact color and normal textures
+- Procedural atlas and citizen markings, with the original Blender material library retained in the repository
 - Vitest unit and component coverage for simulation, geometry, topology, controls, persistence, and guided interactions
 - Playwright browser coverage of the built application, including first visit, reading, touch-size layouts, and failure recovery
 
@@ -183,11 +175,13 @@ The default smoke-test runner starts and stops a loopback-only preview on port 4
 
 ## Privacy, accessibility, and limits
 
-The application has no account system, advertising, or analytics integration. Town saves use IndexedDB in the current browser; reading position, text size, and onboarding preferences use local storage. Clearing site data removes those local settings and saves. Hosting infrastructure can still keep ordinary access logs; links to external sources use those sources' own privacy policies.
+Town saves use IndexedDB. Reading position, text size, introductory settings and explicit Analytics choices stay in local storage. Clearing site data removes them.
 
-Desktop keyboard shortcuts, labelled controls, modal focus handling, text resizing, reduced-motion chapter navigation, and touch controls are included. The map is a WebGL-based visual simulation, not a fully screen-reader-equivalent experience. A current WebGL-capable browser is recommended; the complete HTML book also works directly without the simulation. Physical-device and assistive-technology testing remain valuable contributions.
+The public site uses Google Analytics 4 to count visits. In protected or unknown regions, Analytics waits for acceptance. Elsewhere it starts after a regional check unless you previously declined. Use the shield button for **Analytics choices** at any time. The app excludes search text, saved towns, reading positions, query strings and fragments. The [privacy notice](https://flatland.codefactory.synology.me/privacy.html) explains the details. Development builds and self-hosted copies have tracking off by default.
 
-The first public snapshot is [v0.2.0](https://github.com/mabijaoude/flatland-above-the-plane/releases/tag/v0.2.0). Larger follow-up ideas are tracked in [Astra improvements](Astra%20improvements.md); the [publishing checklist](docs/PUBLISHING_CHECKLIST.md) records launch verification and optional follow-up work.
+Desktop keyboard shortcuts, labelled controls, modal focus handling, text resizing, reduced-motion chapter navigation, and touch controls are included. If WebGL fails, a read-only map and retry action keep the town visible. Full screen-reader parity remains a limitation. A current WebGL-capable browser is recommended; the complete HTML book also works directly without the simulation. Physical-device and assistive-technology testing remain valuable contributions.
+
+The original public snapshot is [v0.2.0](https://github.com/mabijaoude/flatland-above-the-plane/releases/tag/v0.2.0). Larger follow-up ideas are tracked in [Astra improvements](Astra%20improvements.md); the [publishing checklist](docs/PUBLISHING_CHECKLIST.md) records launch verification and optional follow-up work.
 
 Rebuild the optional planar material library with Blender 4.5 or later:
 

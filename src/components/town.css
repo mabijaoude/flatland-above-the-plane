@@ -26,7 +26,7 @@
 .brand p { font: bold 1.23rem "Times New Roman",serif; letter-spacing: .14em; }
 .brand-copy-desktop > span { font-size: .77rem; color: var(--ink-soft); }
 .brand-copy-desktop:has(.masthead-status-flag) .masthead-status-context { display: none; }
-@media (min-width: 1181px) and (max-width: 1350px) {
+@media (min-width: 1181px) and (max-width: 1400px) {
   .brand-copy-desktop .masthead-save-state { display: none; }
 }
 .header-reference-actions { margin-left: 12px; padding-left: 12px; border-color: var(--line); }
@@ -167,7 +167,7 @@
 .action-drawer .named-placement { padding-top: 12px; border-top: 1px solid var(--line); margin-top: 12px; }
 .named-placement button { padding: 8px 16px; }
 .mobile-placement { position: absolute; top: calc(var(--bar) + 8px); left: 50%; transform: translateX(-50%); width: min(390px, calc(100% - 16px)); padding: 5px; background: var(--paper-solid); z-index: 11; border: 1px solid var(--line); border-radius: 5px; }
-@media (max-width: 1250px) {
+@media (max-width: 1300px) {
   .app-shell .masthead { gap: 10px; padding-inline: 14px; }
   .app-shell .primary-navigation button { padding-inline: 9px; }
   .app-shell .experiment-action { padding-inline: 10px; }
@@ -262,4 +262,12 @@
 @media (max-width: 680px) {
   .adaptation-context__grid section:nth-child(2) { order: -1; }
   .adaptation-context .adaptation-context__grid p { font-size: .95rem; }
+}
+
+@media(max-width: 355px) {
+  .app-shell .header-actions button, .app-shell .header-reference-actions button { width: 40px; }
+}
+@media(min-width: 901px) and (max-width: 960px) {
+  .app-shell .primary-navigation button { padding-inline: 4px; }
+  .app-shell .header-reference-actions { padding-left: 0; margin-left: 0; }
 }

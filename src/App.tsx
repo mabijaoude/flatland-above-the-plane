@@ -1,3 +1,4 @@
+import { AnalyticsButton } from "./components/AnalyticsChoices";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -1617,6 +1618,7 @@ export default function App() {
           )}
         </nav>
         <div className="header-actions">
+          <AnalyticsButton />
           {experience.tourStep === "idle" && (
             <button className="experiment-action" disabled={fallInProgress} title="Try the Closed Room" aria-label="Try the Closed Room" onClick={beginExperiment}>
               <Layers /><span>Closed Room</span>

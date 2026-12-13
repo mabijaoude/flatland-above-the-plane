@@ -1,6 +1,6 @@
 # Flatland and the Closed Room
 
-This review starts at `0ba206b` and the [v0.2.0 release notes](FIRST_RELEASE.md). I also looked back at the [source notes](SOURCE_AND_CONTEXT.md), early designs, desktop and touch feedback, and the November 2026 handoff. The images here show the local revision in Chromium. The public release screenshots remain in [images](images/README.md).
+This review starts at `0ba206b` and the [v0.2.0 release notes](FIRST_RELEASE.md). The Astra 6.3 iteration drew on the [source notes](SOURCE_AND_CONTEXT.md), early designs, desktop and touch feedback, and the November 2026 handoff. The images here show the design in progress in Chromium, before the Analytics choices control was added. [Compare the two releases](images/README.md).
 
 ![The title page offers free exploration or a short experiment under an engraving of the Sphere.](redesign/frontispiece.jpg)
 

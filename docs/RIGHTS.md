@@ -12,6 +12,8 @@ This map explains which license applies to each part of the repository. It is a 
 | Source Sans 3 font files | Installed through `@fontsource/source-sans-3` and included in production builds | SIL Open Font License 1.1 |
 | JavaScript dependencies and icons | Declared in `package.json` and resolved in `pnpm-lock.yaml` | Their respective MIT, ISC, Apache-2.0, BSD-3-Clause, or other declared licenses; see `THIRD_PARTY_NOTICES.md` |
 
+The v2 title illustration at `public/assets/frontispiece.webp` was generated for this project with ImageGen. The [illustration record](REDESIGN.md#frontispiece-provenance) includes the prompt. The [comparison images](images/README.md) are screenshots of the running application.
+
 ## Redistribution notes
 
 When distributing the complete application:

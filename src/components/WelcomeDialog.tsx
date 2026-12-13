@@ -1,3 +1,4 @@
+import { AnalyticsButton } from "./AnalyticsChoices";
 import { ArrowRight, BookOpen, Box, CirclePlay, Feather, Layers, MoveUpRight } from "lucide-react";
 import { useRef, type KeyboardEvent } from "react";
 import { Seal } from "./Seal";
@@ -43,6 +44,7 @@ export function WelcomeDialog({
             <button title="Read the book" onClick={onReadBook}><BookOpen />Read the book</button>
             <button title="Historical notes" onClick={onOpenAnalogy}><Feather />Historical notes</button>
             <button title="The 4D analogy" onClick={onStudy}><Box />The 4D analogy</button>
+            <AnalyticsButton />
           </nav>
         </header>
 

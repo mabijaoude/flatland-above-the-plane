@@ -1,0 +1,28 @@
+.privacy-dialog {
+  margin: auto;
+  color: var(--ink);
+  background: var(--paper-solid);
+  padding: clamp(18px, 4vw, 32px);
+  width: min(27rem, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  line-height: 1.45;
+}
+.privacy-dialog::backdrop { background: #12243288; }
+.privacy-dialog h2 { font: 400 1.65rem/1.2 Georgia, serif; margin: 0 36px 14px 0; }
+.privacy-dialog [role=status], .privacy-dialog a { color: var(--verdigris); font-weight: 600; }
+.privacy-dialog a { text-decoration: underline; }
+.privacy-dialog > div { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.privacy-dialog .privacy-close { position: absolute; top: 8px; right: 8px; background: transparent; border: none; width: 44px; height: 44px; cursor: pointer; }
+button.privacy-trigger { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
+@media(max-width: 840px) {
+  .edition-head nav button { font-size: 0; gap: 0; justify-content: center; width: 44px; }
+  .edition-head nav { gap: 1px; }
+}
+@media(max-width: 390px) {
+  .edition-head .edition-brand .edition-seal { display: none; }
+  .edition-head .edition-brand { letter-spacing: .07em; }
+}

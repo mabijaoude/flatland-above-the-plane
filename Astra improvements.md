@@ -1,5 +1,7 @@
 # Astra improvements
 
+**December 2026 update** · The [Astra 6.3 iteration](README.md#the-astra-63-update) shipped the optional Closed Room, named building and boundary controls, touch placement refinements, an explanation of Native vision and a fallback map. The September notes below record the original goals. Physical-device and assistive-technology checks remain useful.
+
 Prioritized follow-up ideas from the September 2026 release review. These are iteration ideas, not conditions for adding every feature before the first release. Preserve the engraved-map style, ungated book access, and the distinction between playable geometry and historical commentary.
 
 ## 1. A guided locked-room experiment
