@@ -1,8 +1,9 @@
 import { Box, Eye, ScanLine, Square } from "lucide-react";
-import type { ResidentStatic } from "../types";
+import type { ResidentStatic, ResidentTelemetry } from "../types";
 
 type MobileFollowBarProps = {
   resident: ResidentStatic;
+  telemetry?: ResidentTelemetry;
   onOpenActions: () => void;
   onPickUp: () => void;
   onNativeView: () => void;
@@ -11,6 +12,7 @@ type MobileFollowBarProps = {
 
 export function MobileFollowBar({
   resident,
+  telemetry,
   onOpenActions,
   onPickUp,
   onNativeView,
@@ -18,6 +20,10 @@ export function MobileFollowBar({
 }: MobileFollowBarProps) {
   return (
     <aside className="mobile-follow-bar parchment-panel" aria-label={`Following ${resident.name}`}>
+      {telemetry && <div className="follow-journey">
+        <span>{telemetry.blockedReason || telemetry.intent}</span>
+        {telemetry.routeStatus === "routing" && <progress aria-label="Journey progress" value={telemetry.routeProgress} max={1} />}
+      </div>}
       <button
         type="button"
         className="mobile-follow-bar__resident"
@@ -31,11 +37,11 @@ export function MobileFollowBar({
         <Box aria-hidden="true" />
         <span>Pick up</span>
       </button>
-      <button type="button" onClick={onNativeView}>
+      <button type="button" aria-label="View through their eyes" onClick={onNativeView}>
         <ScanLine aria-hidden="true" />
         <span>View</span>
       </button>
-      <button type="button" className="mobile-follow-bar__stop" onClick={onStop}>
+      <button type="button" className="mobile-follow-bar__stop" aria-label="Stop following" onClick={onStop}>
         <Square aria-hidden="true" />
         <span>Stop</span>
       </button>

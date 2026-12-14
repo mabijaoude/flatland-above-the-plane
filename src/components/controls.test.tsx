@@ -80,10 +80,10 @@ describe("control surfaces", () => {
     expect(html).toContain("F follows or stops following");
     expect(html).toContain("E picks them up");
     expect(html).toContain("C starts or stops direct control");
-    expect(html).toContain("Choose exact spot lets you click a green map target");
+    expect(html).toContain("click a clear target and press Enter to confirm");
     expect(html).toContain("T starts editing");
     expect(html).toContain("red Remove wall or green Add wall button");
-    expect(html).toContain("Their view and Stop remain visible");
+    expect(html).toContain("View opens Native vision and Stop leaves the citizen");
     expect(html).toContain("Undo, Reset, and Done stay in the bottom bar");
     expect(html).not.toContain("1 chooses Open");
     expect(html).toContain("Escape");
@@ -242,7 +242,7 @@ describe("control surfaces", () => {
     const precise = renderCitizenStage("carry", false, "reinsert");
 
     expect(precise).toContain("Choose a green spot");
-    expect(precise).toContain("Use the map to place; Escape cancels.");
+    expect(precise).toContain("Preview on the map. Escape cancels.");
     expect(precise).toContain('aria-pressed="true"');
     expect(precise).toContain('aria-keyshortcuts="Escape"');
     expect(precise).toContain(">Esc</kbd>");
@@ -350,7 +350,7 @@ describe("control surfaces", () => {
     expect(citizenActionStage(2, 2, 2)).toBe("carry");
   });
 
-  it("groups the town menu by task with saves first and reference material last", () => {
+  it("puts storage and town actions on the first page and separates view and library", () => {
     const html = renderToStaticMarkup(
       <TownMenu
         open
@@ -374,6 +374,11 @@ describe("control surfaces", () => {
         onTogglePaused={vi.fn()}
         onSetTimeScale={vi.fn()}
         onSetQuality={vi.fn()}
+        onOpenMarket={vi.fn()}
+        onCreate={vi.fn()}
+        onOpenBook={vi.fn()}
+        onOpenStudy={vi.fn()}
+        onExperiment={vi.fn()}
         onOpenGazette={vi.fn()}
         onReplayGuidedVisit={vi.fn()}
         onSave={vi.fn()}
@@ -393,8 +398,9 @@ describe("control surfaces", () => {
     const sectionPositions = TOWN_MENU_SECTION_TITLES.map((title) => html.indexOf(title.replace("&", "&amp;")));
     expect(sectionPositions.every((position) => position >= 0)).toBe(true);
     expect(sectionPositions).toEqual([...sectionPositions].sort((a, b) => a - b));
-    expect(html.indexOf("Save current town")).toBeLessThan(html.indexOf("Frame town"));
-    expect(html.indexOf("Controls &amp; shortcuts")).toBeGreaterThan(html.indexOf("Guided visit"));
-    expect(html.indexOf("Source &amp; context")).toBeGreaterThan(html.indexOf("Guided visit"));
+    expect(html).toContain("Market &amp; deliveries");
+    expect(html).toContain("Controls &amp; shortcuts");
+    expect(html).not.toContain("Frame town");
+    expect(html).not.toContain("Guided visit");
   });
 });

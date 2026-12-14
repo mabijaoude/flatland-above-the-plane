@@ -10,6 +10,7 @@ export type DesktopCommand = {
 };
 
 type DesktopCommandBarProps = {
+  suggestion?: React.ReactNode;
   title: string;
   hint: string;
   commands: readonly DesktopCommand[];
@@ -18,6 +19,7 @@ type DesktopCommandBarProps = {
 };
 
 export function DesktopCommandBar({
+  suggestion,
   title,
   hint,
   commands,
@@ -29,10 +31,10 @@ export function DesktopCommandBar({
       className={`desktop-command-bar ${hasSidePanel ? "has-side-panel" : ""}`}
       aria-label="Current controls"
     >
-      <div className="desktop-command-bar__context">
+      {suggestion ?? <div className="desktop-command-bar__context">
         <strong>{title}</strong>
         <span>{hint}</span>
-      </div>
+      </div>}
       <div className="desktop-command-bar__commands">
         {commands.map((command) => command.onActivate ? (
           <button

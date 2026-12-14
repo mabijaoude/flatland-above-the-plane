@@ -20,9 +20,13 @@ import {
   type WorldStatic
 } from "../types";
 import { distanceToSegment, nearestWall, wallCollision } from "./geometry";
-import { findPath } from "./navigation";
+import { findPath, lineClear } from "./navigation";
 import { collisionRadius, freeInteriorPoint, landingIssue } from "./placement";
 import { createOpeningAt, EDITABLE_OPENING_WIDTH, repairBoundaryTopology } from "./topology";
+import {
+  advanceTrade, deliveryLabel, dispatchOrders, marketOpen, newAccount, openEconomy,
+  parcelSource, prices, staffLunchDue, startMarket, tradeAtDestination, type Economy
+} from "./economy";
 import { buildWorld } from "./world";
 
 type InputState = {
@@ -87,7 +91,7 @@ const PLAYER_ACCELERATION = 14;
 const NATIVE_TURN_SPEED = Math.PI * 0.75;
 const PLAYER_INPUT_TIMEOUT_TICKS = 30;
 const MAX_ACTIVE_RESIDENTS = 24;
-const ARRIVAL_DISTANCE = 0.15;
+const ARRIVAL_DISTANCE = 0.36;
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
@@ -115,6 +119,7 @@ function normalize(vector: Vec2): Vec2 {
 
 export class FlatworldSimulation {
   world!: WorldStatic;
+  economy!: Economy;
   residents: ResidentState[] = [];
   events: SimEvent[] = [];
   tick = 0;
@@ -207,6 +212,8 @@ export class FlatworldSimulation {
       blockedEventSent: false
     }));
 
+    this.economy = openEconomy(this.world, this.residents.length, this.day);
+    if (!staging) dispatchOrders(this.economy, this.world, this.residents, this.timeMinutes);
     this.residents.forEach((resident) => {
       const plan = this.schedulePlan(resident);
       this.applyPlan(resident, plan, true);
@@ -243,8 +250,92 @@ export class FlatworldSimulation {
     return this.timeMinutes >= venue.openMinute && this.timeMinutes < venue.closeMinute;
   }
 
+  ringMarket() {
+    const result = startMarket(this.economy, this.timeMinutes, this.residents);
+    if (result.ok) {
+      this.emit("trade", result.message, [this.economy.market.vendor], { x: 0, z: 0 });
+      this.updateSchedules();
+    }
+    return result;
+  }
+
+  private vendorPresent() {
+    const vendor = this.residents[this.economy.market.vendor];
+    return vendor.controller === "ai" && vendor.dimensionalState === DimensionalState.OnPlane &&
+      vendor.routeStatus === "arrived" && vendor.scheduleKey === "stall-" + this.day;
+  }
+
+  private tradePlan(resident: ResidentState): GoalPlan | undefined {
+    const e = this.economy;
+    const account = e.accounts[resident.id];
+    const order = account.parcel;
+    if (order) {
+      // The courier keeps the parcel over a late lunch, even during a backlog.
+      if (resident.role === "courier-surveyor" && this.timeMinutes >= 775 && this.timeMinutes < 883 &&
+          account.lastMeal !== this.day && resident.needs.nourishment < 0.56) {
+        return this.breakPlan(resident, this.day + "-courier-break", true);
+      }
+      const destinationBuildingId = order.units ? order.target : parcelSource(this.world, order.kind);
+      // Retain the order overnight. A carrier can go home without losing cargo
+      // or holding a space in the queue of a closed shop.
+      const destination = this.venue(destinationBuildingId)!;
+      const opening = destination.id === resident.workplaceId ? 420 : destination.openMinute;
+      if (this.timeMinutes < opening || this.timeMinutes >= destination.closeMinute) return;
+      return { key: "order-" + order.kind + "-" + order.target + "-" + order.units, goal: "delivery",
+        destinationBuildingId, action: "Work", intent: deliveryLabel(order, this.venue(order.target)!), minimumDwell: 5 };
+    }
+    if (!marketOpen(e, this.globalMinute())) return;
+    const stall = { destinationBuildingId: null, publicPlaceId: "abbott-square", minimumDwell: 10 };
+    if (resident.id === e.market.vendor) return { ...stall, goal: "work", action: "Work",
+      key: "stall-" + this.day, intent: "Selling provisions at the market stall" };
+    // Stagger visits. Leave at least one member of each trade on shift.
+    const elapsed = 150 - (e.market.until - this.globalMinute());
+    if (resident.workSlot > 0 && resident.scheduleTemplate !== "route-worker" && account.marketVisit !== e.day &&
+        account.pantry < 2 && account.pence && e.provisions && elapsed >= (resident.id * 19 + this.day) % 52 &&
+        (resident.scheduleKey === "market-" + this.day || elapsed < 105)) {
+      return { ...stall, key: "market-" + this.day, goal: "errand", action: "Shop",
+        intent: "Buying provisions for a penny in Abbott Square" };
+    }
+  }
+
+  private breakPlan(resident: ResidentState, key: string, meal: boolean): GoalPlan {
+    const a = this.economy.accounts[resident.id];
+    const price = prices(this.economy);
+    const rotation = (resident.id * 7 + this.day * 11 + this.world.seed) % 17;
+    const canDine = this.venueOpen(this.venue(this.world.restaurantId)!);
+    if (meal && a.lastMeal !== this.day && canDine && this.economy.meals && a.pence >= price.meals &&
+        (!a.pantry || rotation % 3 !== 0) && (this.venueQueues.get(this.world.restaurantId)?.length ?? 0) < 2) {
+      return { key, goal: "meal", destinationBuildingId: this.world.restaurantId, action: "Dine",
+        intent: "Stopping for a hot lunch at the Tea Room", minimumDwell: 18 };
+    }
+    if ((!a.pantry || !meal && a.pantry < 2) && a.lastShop !== this.day && this.economy.provisions &&
+        a.pence >= price.provisions && this.venueOpen(this.venue(this.world.groceryId)!)) {
+      return { key, goal: "errand", destinationBuildingId: this.world.groceryId,
+        action: "Shop", intent: "Restocking the pantry at the Grocery", minimumDwell: 12 };
+    }
+    // A purchase finishes the errand. Free the counter for the next visitor.
+    if (a.lastShop === this.day) key += "-walk";
+    const places = this.world.publicPlaces;
+    const company = !meal && resident.needs.belonging < 0.58 && resident.lastConversationDay !== this.day
+      ? this.residents.find(other => other !== resident && this.freeToTalk(other) &&
+          places.some(p => p.name === other.destinationName && p.anchors.some(a => !this.reservations.has(a.id))))
+      : undefined;
+    const place = places.find(p => p.name === company?.destinationName) ?? places[(rotation + (meal ? 0 : 1)) % places.length];
+    return { key, goal: "leisure", destinationBuildingId: null, publicPlaceId: place.id, action: "Leisure",
+      intent: company ? "Looking for " + company.name + " at " + place.name
+        : a.pantry && resident.needs.nourishment < 0.68 ? "Having a packed meal at " + place.name
+        : resident.needs.belonging < 0.55 ? "Meeting neighbours at " + place.name : "Walking in " + place.name,
+      minimumDwell: 15 };
+  }
+
   private schedulePlan(resident: ResidentState): GoalPlan {
-    const offset = ((resident.id * 37) % 75) - 37;
+    return this.tradePlan(resident) ?? this.routinePlan(resident);
+  }
+
+  private routinePlan(resident: ResidentState): GoalPlan {
+    // A different short call each day, fitted around each profession's shifts.
+    const rotation = (resident.id * 17 + this.day * 13 + this.world.seed) % 41;
+    const offset = ((resident.id * 37 + (this.day - 1) * 13) % 75) - 37;
     const minute = (this.timeMinutes + offset + 1440) % 1440;
     const keyPrefix = `${this.day}-${resident.scheduleTemplate}`;
     const work = resident.workplaceId;
@@ -252,12 +343,17 @@ export class FlatworldSimulation {
 
     if (resident.scheduleTemplate === "route-worker") {
       if (minute < 420 || minute >= 1200) return { key: `${keyPrefix}-home`, goal: "home", destinationBuildingId: home, action: "RestAtHome", intent: "Resting at home", minimumDwell: 20 };
-      return { key: `${keyPrefix}-route-${resident.routeWorkerStop}`, goal: "delivery", destinationBuildingId: null, publicPlaceId: resident.id === 18 ? "courier-route" : "grounds-route", action: "Travel", intent: resident.id === 18 ? "Making a measured town delivery" : "Tending the town's common places", minimumDwell: 10 };
+      // Route workers stop between rounds, with the kitchen open and the lunch rush easing.
+      const interval = resident.role === "courier-surveyor" ? 775 : 740;
+      if (this.timeMinutes >= interval && this.timeMinutes < interval + 108) {
+        return this.breakPlan(resident, keyPrefix + "-lunch", true);
+      }
+      return { key: `${keyPrefix}-route-${resident.routeWorkerStop}`, goal: "delivery", destinationBuildingId: null, publicPlaceId: resident.role === "courier-surveyor" ? "courier-route" : "grounds-route", action: "Travel", intent: resident.role === "courier-surveyor" ? "Making a measured town delivery" : "Tending the town's common places", minimumDwell: 10 };
     }
 
     if (resident.scheduleTemplate === "restaurant") {
       if (minute < 540) return { key: `${keyPrefix}-home-am`, goal: "home", destinationBuildingId: home, action: "RestAtHome", intent: "Preparing at home before service", minimumDwell: 20 };
-      if (minute < 630) return { key: `${keyPrefix}-errand`, goal: "errand", destinationBuildingId: this.world.groceryId, action: "Shop", intent: "Collecting provisions for the tea room", minimumDwell: 18 };
+      if (minute < 630) return { key: keyPrefix + "-prep", goal: "work", destinationBuildingId: work, action: "Work", intent: "Preparing the dining room for lunch", minimumDwell: 15 };
       if (minute < 870) return { key: `${keyPrefix}-lunch-service`, goal: "work", destinationBuildingId: work, action: "Work", intent: "Working the luncheon service", minimumDwell: 24 };
       if (minute < 1005) return { key: `${keyPrefix}-break`, goal: "leisure", destinationBuildingId: null, publicPlaceId: "west-common", action: "Leisure", intent: "Taking the afternoon interval", minimumDwell: 18 };
       if (minute < 1290) return { key: `${keyPrefix}-evening-service`, goal: "work", destinationBuildingId: work, action: "Work", intent: "Working the evening service", minimumDwell: 24 };
@@ -271,16 +367,30 @@ export class FlatworldSimulation {
     const lunchEnd = civic ? 780 : 775;
     const end = early ? 900 : civic ? 990 : 1020;
     if (minute < start) return { key: `${keyPrefix}-home-am`, goal: "home", destinationBuildingId: home, action: "RestAtHome", intent: "Beginning the day at home", minimumDwell: 20 };
+    const callStart = (rotation % 2 ? 536 : 815) + rotation * 2;
+    if (minute >= callStart && minute < Math.min(callStart + 68, end)) {
+      const options: [Venue["kind"], string][] = [
+        ["archive", "Borrowing a book from the Archive"], ["school", "Helping with a geometry lesson"],
+        ["clinic", "Visiting the clinic for a check-up"], ["research", "Comparing a survey at the Institute"],
+        ["civic", "Filing a notice with the registrar"]
+      ];
+      const [kind, intent] = options[rotation % options.length];
+      const place = this.world.buildings.find(b => b.kind === kind)!;
+      if (place.id !== work && this.venueOpen(place)) {
+        return { key: keyPrefix + "-call", goal: "leisure", destinationBuildingId: place.id,
+          action: "Socialize", intent, minimumDwell: 15 };
+      }
+    }
     if (minute < lunchStart) return { key: `${keyPrefix}-work-am`, goal: "work", destinationBuildingId: work, action: "Work", intent: `Working as ${resident.role}`, minimumDwell: 24 };
-    if (minute < lunchEnd) return { key: `${keyPrefix}-meal`, goal: "meal", destinationBuildingId: this.world.restaurantId, action: "Dine", intent: "Taking a midday meal", minimumDwell: 18 };
+    if (minute < lunchEnd) return this.breakPlan(resident, keyPrefix + "-meal", true);
     if (minute < end) return { key: `${keyPrefix}-work-pm`, goal: "work", destinationBuildingId: work, action: "Work", intent: `Completing the day's ${resident.role} work`, minimumDwell: 24 };
-    if (minute < end + 105) return { key: `${keyPrefix}-errand`, goal: "errand", destinationBuildingId: this.world.groceryId, action: "Shop", intent: "Completing a household errand", minimumDwell: 16 };
-    if (minute < 1200) return { key: `${keyPrefix}-leisure`, goal: "leisure", destinationBuildingId: null, publicPlaceId: resident.id % 2 ? "east-garden" : "abbott-square", action: "Leisure", intent: "Spending the evening in public company", minimumDwell: 20 };
+    if (minute < end + 105) return this.breakPlan(resident, keyPrefix + "-errand", false);
+    if (minute < 1150 + rotation * 3) return this.breakPlan(resident, keyPrefix + "-evening", false);
     return { key: `${keyPrefix}-home-pm`, goal: "home", destinationBuildingId: home, action: "RestAtHome", intent: "Returning home for the night", minimumDwell: 20 };
   }
 
   private routeWorkerTarget(resident: ResidentState): { anchor: ActivityAnchor; name: string } {
-    if (resident.id === 18) {
+    if (resident.role === "courier-surveyor") {
       const sequence: Array<{ buildingId?: number; publicId?: string }> = [
         { buildingId: this.world.printworksId },
         { publicId: "abbott-square" },
@@ -304,7 +414,7 @@ export class FlatworldSimulation {
   }
 
   private anchorForPlan(resident: ResidentState, plan: GoalPlan): { anchor: ActivityAnchor; name: string } | undefined {
-    if (plan.goal === "delivery") return this.routeWorkerTarget(resident);
+    if (plan.goal === "delivery" && plan.destinationBuildingId === null) return this.routeWorkerTarget(resident);
     if (plan.publicPlaceId) {
       const place = this.world.publicPlaces.find((candidate) => candidate.id === plan.publicPlaceId);
       if (!place) return undefined;
@@ -313,14 +423,15 @@ export class FlatworldSimulation {
     }
     const venue = this.venue(plan.destinationBuildingId);
     if (!venue) return undefined;
-    if (!["home", "work"].includes(plan.goal) && !this.venueOpen(venue)) return undefined;
+    const onStaff = plan.goal === "work" || (plan.goal === "delivery" && venue.id === resident.workplaceId && resident.scheduleTemplate !== "route-worker");
+    if (!onStaff && !["home", "delivery"].includes(plan.goal) && !this.venueOpen(venue)) return undefined;
     let anchors: ActivityAnchor[];
     if (plan.goal === "home") anchors = venue.anchors.filter((anchor) => anchor.kind === "home");
-    else if (plan.goal === "work") anchors = venue.anchors.filter((anchor) => anchor.kind === "staff");
+    else if (onStaff) anchors = venue.anchors.filter((anchor) => anchor.kind === "staff");
     else anchors = venue.anchors.filter((anchor) => anchor.kind === "visitor");
     let anchor = plan.goal === "home"
       ? anchors[resident.homeSlot % Math.max(1, anchors.length)]
-      : plan.goal === "work"
+      : onStaff
         ? anchors[resident.workSlot % Math.max(1, anchors.length)]
         : anchors.find((candidate) => !this.reservations.has(candidate.id) || this.reservations.get(candidate.id) === resident.id);
     return anchor ? { anchor, name: venue.name } : undefined;
@@ -384,8 +495,9 @@ export class FlatworldSimulation {
     if (!queue.includes(resident.id)) queue.push(resident.id);
     this.venueQueues.set(venue.id, queue);
     const queueAnchors = venue.anchors.filter((anchor) => anchor.kind === "queue");
-    const queueIndex = queue.indexOf(resident.id);
-    const anchor = queueAnchors[Math.min(queueIndex, queueAnchors.length - 1)];
+    // A person promoted from the front leaves a gap. Reuse that gap instead
+    // of assigning a newcomer the last person's occupied spot.
+    const anchor = queueAnchors.find(a => !this.reservations.has(a.id));
     resident.waitingVenueId = venue.id;
     resident.retryAtMinute = this.globalMinute() + 5;
     resident.action = "Queue";
@@ -420,7 +532,6 @@ export class FlatworldSimulation {
         this.reservations.set(available.id, resident.id);
         resident.reservationId = available.id;
         resident.waitingVenueId = null;
-        resident.intent = resident.goal === "meal" ? "Taking a midday meal" : "Completing a household errand";
         this.assignRoute(resident, available, venue.name);
         available = visitors.find((anchor) => !this.reservations.has(anchor.id));
       }
@@ -471,6 +582,31 @@ export class FlatworldSimulation {
     return "Stranded";
   }
 
+  private freeToTalk(r: ResidentState) {
+    return r.action === "Leisure" && r.controller === "ai" && r.dimensionalState === DimensionalState.OnPlane &&
+      r.destinationBuildingId === null && r.routeStatus === "arrived" && r.lastConversationDay !== this.day;
+  }
+
+  private meetNeighbours() {
+    // Only neighbours actually resting together in the same public place can meet.
+    const resting = this.residents.filter(r => this.freeToTalk(r));
+    for (const a of resting) {
+      if (!this.freeToTalk(a)) continue;
+      const b = resting.find(other => other !== a && other.destinationName === a.destinationName &&
+        this.freeToTalk(other) && Math.hypot(other.position.x - a.position.x, other.position.z - a.position.z) <= 5.5);
+      if (!b) continue;
+      for (const [speaker, listener] of [[a, b], [b, a]]) {
+        speaker.action = "Socialize";
+        speaker.intent = "Talking with " + listener.name + " at " + speaker.destinationName;
+        speaker.lastConversationDay = this.day;
+        speaker.dwellUntilMinute = Math.max(speaker.dwellUntilMinute, this.globalMinute() + 14);
+        speaker.rotation = Math.atan2(listener.position.x - speaker.position.x, listener.position.z - speaker.position.z);
+        speaker.needs.belonging = Math.min(1, speaker.needs.belonging + 0.18);
+      }
+      this.emit("encounter", `${a.name} and ${b.name} stop to talk at ${a.destinationName}.`, [a.id, b.id], a.position);
+    }
+  }
+
   private arrive(resident: ResidentState, anchor?: ActivityAnchor) {
     if (resident.goal === "seek-exit") {
       resident.route = [];
@@ -494,9 +630,16 @@ export class FlatworldSimulation {
     }
     resident.motionState = "arrived";
     resident.velocity = { x: 0, z: 0 };
-    resident.action = this.desiredAction(resident.goal);
+    resident.action = resident.goal === "leisure" && resident.destinationBuildingId !== null
+      ? "Socialize" : this.desiredAction(resident.goal);
     resident.dwellUntilMinute = Math.max(resident.dwellUntilMinute, this.globalMinute() + (resident.goal === "delivery" ? 10 : 15));
     if (anchor) resident.rotation = anchor.facing;
+    const transaction = tradeAtDestination(this.economy, this.world, resident, this.globalMinute(), this.vendorPresent());
+    if (transaction) {
+      this.emit("trade", transaction, [resident.id], resident.position, resident.destinationBuildingId ?? undefined);
+      resident.intent = transaction;
+      return;
+    }
     const activity = resident.goal === "home"
       ? "settles at home"
       : resident.goal === "work" || resident.goal === "delivery"
@@ -516,26 +659,55 @@ export class FlatworldSimulation {
   }
 
   private updateSchedules() {
+    dispatchOrders(this.economy, this.world, this.residents, this.timeMinutes);
     this.promoteVenueQueues();
     for (const resident of this.residents) {
       if (resident.controller === "player" || resident.dimensionalState !== DimensionalState.OnPlane) continue;
       if (resident.goal === "seek-exit") continue;
-      if (resident.goal === "delivery" && resident.routeStatus === "arrived" && this.globalMinute() >= resident.dwellUntilMinute) {
+      if (resident.action === "Queue" && resident.routeStatus === "arrived" &&
+          resident.scheduleKey === "market-" + this.day && marketOpen(this.economy, this.globalMinute()) && this.vendorPresent()) {
+        const sale = tradeAtDestination(this.economy, this.world, resident, this.globalMinute(), true);
+        if (sale) {
+          this.emit("trade", sale, [resident.id], resident.position);
+          resident.intent = sale;
+        }
+      }
+      if (resident.goal === "delivery" && resident.destinationBuildingId === null && resident.routeStatus === "arrived" && this.globalMinute() >= resident.dwellUntilMinute) {
         resident.routeWorkerStop += 1;
         resident.scheduleKey = "";
       }
       const emergencyRest = resident.needs.rest < 0.13;
-      const emergencyThreshold = 0.1 + (resident.id % 5) * 0.008;
-      const emergencyMeal = resident.needs.nourishment < emergencyThreshold && this.timeMinutes > 660 && this.timeMinutes < 1260;
-      const plan = emergencyRest
-        ? { key: `${this.day}-need-rest`, goal: "home" as const, destinationBuildingId: resident.homeBuildingId, action: "RestAtHome" as const, intent: "Returning home to recover", minimumDwell: 35 }
-        : emergencyMeal
-          ? { key: `${this.day}-need-meal`, goal: "meal" as const, destinationBuildingId: this.world.restaurantId, action: "Dine" as const, intent: "Seeking a needed meal", minimumDwell: 25 }
-          : this.schedulePlan(resident);
-      if (resident.scheduleKey !== plan.key && (this.globalMinute() >= resident.dwellUntilMinute || emergencyRest || emergencyMeal)) this.applyPlan(resident, plan);
+      const emergencyThreshold = 0.32 + (resident.id % 5) * 0.024;
+      const account = this.economy.accounts[resident.id];
+      const settled = resident.routeStatus === "arrived" && resident.waitingVenueId === null;
+      if (settled && staffLunchDue(this.economy, resident, this.timeMinutes)) {
+        // Staff stagger meals on site. They need no visitor reservation or second trip.
+        const receipt = tradeAtDestination(this.economy, this.world, resident, this.globalMinute(), false);
+        if (receipt) this.emit("trade", receipt, [resident.id], resident.position, resident.destinationBuildingId ?? undefined);
+      }
+      if (settled && account.pantry && resident.needs.nourishment < 0.32 && resident.action !== "Queue") {
+        account.pantry--;
+        resident.needs.nourishment = Math.min(1, resident.needs.nourishment + 0.52);
+        this.emit("trade", resident.name + " eats a packed meal at " + resident.destinationName + ".", [resident.id], resident.position);
+      }
+      const emergencyMeal = resident.needs.nourishment < emergencyThreshold && account.lastMeal !== this.day &&
+        this.timeMinutes > 660 && this.timeMinutes < 1200 && !account.pantry && resident.scheduleTemplate !== "restaurant";
+      const trade = this.tradePlan(resident);
+      // Give a diner time to finish the last stretch even if the shift resumes.
+      if (!trade && !emergencyRest && resident.goal === "meal" && resident.routeStatus === "routing" &&
+          this.timeMinutes < 845 && resident.stuckSeconds < 6 && resident.waitingVenueId === null &&
+          this.venueOpen(this.venue(this.world.restaurantId)!)) continue;
+      const plan = trade ?? (emergencyRest
+        ? { key: this.day + "-need-rest", goal: "home" as const, destinationBuildingId: resident.homeBuildingId, action: "RestAtHome" as const, intent: "Returning home to recover", minimumDwell: 35 }
+        : emergencyMeal ? this.breakPlan(resident, this.day + "-need-meal", true) : this.routinePlan(resident));
+      const counterClosed = resident.goal === "errand" && resident.destinationBuildingId === this.world.groceryId &&
+        !this.venueOpen(this.venue(this.world.groceryId)!);
+      if (counterClosed) this.applyPlan(resident, plan, true);
+      else if (resident.scheduleKey !== plan.key && (this.globalMinute() >= resident.dwellUntilMinute || emergencyRest || emergencyMeal)) this.applyPlan(resident, plan);
       if (resident.motionState === "waiting-capacity" && resident.waitingVenueId === null && this.globalMinute() >= resident.retryAtMinute) this.applyPlan(resident, plan, true);
       if (resident.routeStatus === "blocked" && resident.routeTopologyVersion !== this.world.topologyVersion) this.applyPlan(resident, plan, true);
     }
+    this.meetNeighbours();
   }
 
   step(dt = 1 / 30) {
@@ -604,6 +776,7 @@ export class FlatworldSimulation {
     }
     const simulatedMinutes = previousMinute <= this.timeMinutes ? this.timeMinutes - previousMinute : 1440 - previousMinute + this.timeMinutes;
     this.updateNeeds(simulatedMinutes);
+    advanceTrade(this.economy, this.world, this.residents, simulatedMinutes, this.day);
     if (this.tick % 6 === 0) this.updateSchedules();
     this.stepResidents(dt);
   }
@@ -612,13 +785,25 @@ export class FlatworldSimulation {
     for (const resident of this.residents) {
       if (resident.action === "RestAtHome") resident.needs.rest = clamp(resident.needs.rest + minutes * 0.006, 0, 1);
       else resident.needs.rest = clamp(resident.needs.rest - minutes * 0.0007, 0, 1);
-      if (resident.action === "Dine") resident.needs.nourishment = clamp(resident.needs.nourishment + minutes * 0.012, 0, 1);
-      else resident.needs.nourishment = clamp(resident.needs.nourishment - minutes * 0.001, 0, 1);
-      if (resident.action === "Leisure" || resident.action === "Socialize") resident.needs.belonging = clamp(resident.needs.belonging + minutes * 0.006, 0, 1);
+      // A simple breakfast at home keeps a missed sale from becoming an
+      // endless emergency. Paid meals and packed food replenish on arrival.
+      if (resident.action === "RestAtHome" && this.timeMinutes < 420 && resident.needs.nourishment < 0.8) {
+        resident.needs.nourishment = Math.min(0.8, resident.needs.nourishment + minutes * 0.0024);
+      } else resident.needs.nourishment = clamp(resident.needs.nourishment - minutes * 0.00072, 0, 1);
+      if (resident.action === "Socialize") resident.needs.belonging = clamp(resident.needs.belonging + minutes * 0.006, 0, 1);
+      else if (resident.action === "Leisure") resident.needs.belonging = clamp(resident.needs.belonging + minutes * 0.001, 0, 1);
       else resident.needs.belonging = clamp(resident.needs.belonging - minutes * 0.00035, 0, 1);
       if (resident.action === "Work") resident.needs.purpose = clamp(resident.needs.purpose + minutes * 0.004, 0, 1);
       else resident.needs.purpose = clamp(resident.needs.purpose - minutes * 0.0003, 0, 1);
     }
+  }
+
+  private walkingSpeed(resident: ResidentState) {
+    // A personal stride with a slight change of pace for purpose and fatigue.
+    const stride = 0.89 + ((resident.id * 43 + this.world.seed) % 23) / 100;
+    const urgency = resident.goal === "delivery" ? 1.16 : resident.goal === "leisure" ? 0.86
+      : resident.goal === "meal" && resident.needs.nourishment < 0.35 ? 1.1 : 1;
+    return WALK_SPEED * stride * urgency * (0.92 + resident.needs.rest * 0.12);
   }
 
   private preferredVelocity(resident: ResidentState, dt: number): Vec2 {
@@ -645,7 +830,13 @@ export class FlatworldSimulation {
       if (resident.routeStatus !== "routing") return { x: 0, z: 0 };
     }
     let waypoint = resident.route[resident.routeIndex];
-    while (waypoint && Math.hypot(waypoint.x - resident.position.x, waypoint.z - resident.position.z) <= ARRIVAL_DISTANCE) {
+    // Leave a crowded approach as soon as the next leg is safely in sight.
+    const next = resident.route[resident.routeIndex + 1];
+    if (next && resident.stuckSeconds > 0.7 && lineClear(this.world, resident.position, next, collisionRadius(resident))) {
+      resident.routeIndex++;
+      waypoint = next;
+    }
+    while (waypoint && Math.hypot(waypoint.x - resident.position.x, waypoint.z - resident.position.z) <= (resident.routeIndex === resident.route.length - 1 ? ARRIVAL_DISTANCE : 0.68)) {
       resident.routeIndex += 1;
       if (resident.routeIndex >= resident.route.length) {
         this.arrive(resident, this.findAnchor(resident.destinationAnchorId));
@@ -658,36 +849,31 @@ export class FlatworldSimulation {
     const dz = waypoint.z - resident.position.z;
     const distance = Math.max(0.0001, Math.hypot(dx, dz));
     const final = resident.routeIndex === resident.route.length - 1;
-    const speed = final && distance < 1.4 ? WALK_SPEED * clamp(distance / 1.4, 0.18, 1) : WALK_SPEED;
+    const speed = this.walkingSpeed(resident) * (final ? clamp(distance / 1.6, 0.32, 1) : 1);
     resident.action = "Travel";
     resident.motionState = "moving";
     resident.blockedReason = null;
-    return { x: dx / distance * speed, z: dz / distance * speed };
+    // Two citizens on reciprocal courses both keep right. A lateral
+    // component also lets someone round a stationary neighbour after a stall.
+    const side = resident.stuckSeconds > 0.55 ? 0.9 : 0;
+    return { x: (dx - dz * side) / distance * speed, z: (dz + dx * side) / distance * speed };
   }
 
-  private portalPermission(resident: ResidentState, desired: Vec2, dt: number) {
-    if (Math.hypot(desired.x, desired.z) < 0.1) return true;
-    const crossing = this.world.portals
-      .filter((portal) => Math.hypot(portal.b.x - portal.a.x, portal.b.z - portal.a.z) >= collisionRadius(resident) * 2 + 0.18)
-      .map((portal) => {
-        const center = { x: (portal.a.x + portal.b.x) / 2, z: (portal.a.z + portal.b.z) / 2 };
-        return {
-          portal,
-          center,
-          distance: Math.hypot(center.x - resident.position.x, center.z - resident.position.z)
-        };
-      })
-      .filter((candidate) => candidate.distance < 4.6)
-      .sort((a, b) => a.distance - b.distance)[0];
-    if (!crossing) return true;
-    const toward = desired.x * (crossing.center.x - resident.position.x)
-      + desired.z * (crossing.center.z - resident.position.z);
-    if (toward <= 0) return true;
-    const portalId = crossing.portal.id;
+  private yieldAtDoor(resident: ResidentState, desired: Vec2) {
+    // Navigation puts the exact centre of each crossing in the route. Pedestrians
+    // passing a building, seated patrons and people leaving the doorway never queue.
+    if (resident.controller === "player" || resident.routeStatus !== "routing") return;
+    const upcoming = resident.route.slice(resident.routeIndex, resident.routeIndex + 3);
+    const portal = this.world.portals.find(({ a, b }) => upcoming.some(point =>
+      Math.abs(point.x - (a.x + b.x) / 2) < 0.01 && Math.abs(point.z - (a.z + b.z) / 2) < 0.01));
+    if (!portal) return;
+    const x = resident.position.x - (portal.a.x + portal.b.x) / 2;
+    const z = resident.position.z - (portal.a.z + portal.b.z) / 2;
+    if (Math.hypot(x, z) > 4.5) return;
+    const portalId = portal.id;
     const queue = this.portalQueues.get(portalId) ?? [];
     if (!queue.includes(resident.id)) {
-      if (resident.controller === "player") queue.unshift(resident.id);
-      else queue.push(resident.id);
+      queue.push(resident.id);
       this.portalQueues.set(portalId, queue);
     }
     let lease = this.portalLeases.get(portalId);
@@ -699,16 +885,23 @@ export class FlatworldSimulation {
       lease = { residentId: queue[0], grantedTick: this.tick, expiresTick: this.tick + 90 };
       this.portalLeases.set(portalId, lease);
     }
-    if (lease?.residentId === resident.id) return true;
+    if (lease?.residentId === resident.id) return;
+    // Wait to one side, keeping the centre free for someone coming the other way.
+    const horizontal = portal.a.z === portal.b.z;
+    const normal = horizontal ? z : x;
+    const side = horizontal ? x : z;
+    const offset = (side < 0 ? -1 : 1) * 3.25;
+    const clear = (normal < 0 ? -1 : 1) * 2.85;
+    desired.x = clamp((horizontal ? offset - x : clear - x) * 1.6, -2, 2);
+    desired.z = clamp((horizontal ? clear - z : offset - x) * 1.6, -2, 2);
     const venue = this.world.buildings.find((candidate) => (
-      candidate.regionId === crossing.portal.regionA || candidate.regionId === crossing.portal.regionB
+      candidate.regionId === portal.regionA || candidate.regionId === portal.regionB
     ));
     resident.motionState = "waiting-portal";
     resident.blockedReason = venue
       ? `Yielding at the ${venue.shortName} opening.`
       : "Yielding at an opening while another citizen crosses.";
     resident.waitingForResidentId = lease?.residentId ?? null;
-    return false;
   }
 
   private slideAlongWall(resident: ResidentState, velocity: Vec2, dt: number): Vec2 {
@@ -722,8 +915,14 @@ export class FlatworldSimulation {
     if (!wall) return { ...resident.position };
     const dx = wall.b.x - wall.a.x;
     const dz = wall.b.z - wall.a.z;
-    const length = Math.max(0.0001, Math.hypot(dx, dz));
-    const tangent = { x: dx / length, z: dz / length };
+    // A circular footprint meets a rounded corner at a wall endpoint. Use
+    // that contact's tangent, otherwise an axis-aligned slide can pin it there.
+    const fraction = clamp(((resident.position.x - wall.a.x) * dx + (resident.position.z - wall.a.z) * dz) /
+      Math.max(0.0001, dx * dx + dz * dz), 0, 1);
+    const nx = resident.position.x - (wall.a.x + dx * fraction);
+    const nz = resident.position.z - (wall.a.z + dz * fraction);
+    const length = Math.max(0.0001, Math.hypot(nx, nz));
+    const tangent = { x: -nz / length, z: nx / length };
     const along = velocity.x * tangent.x + velocity.z * tangent.z;
     const slide = {
       x: clamp(resident.position.x + tangent.x * along * dt, this.world.bounds.minX + radius, this.world.bounds.maxX - radius),
@@ -738,7 +937,7 @@ export class FlatworldSimulation {
       const portal = this.world.portals.find((candidate) => candidate.id === portalId);
       const center = portal ? { x: (portal.a.x + portal.b.x) / 2, z: (portal.a.z + portal.b.z) / 2 } : undefined;
       const distance = resident && center ? Math.hypot(resident.position.x - center.x, resident.position.z - center.z) : Number.POSITIVE_INFINITY;
-      if (this.tick >= lease.expiresTick || (this.tick - lease.grantedTick > 12 && distance > 4.5)) {
+      if (this.tick >= lease.expiresTick || resident?.routeStatus !== "routing" || (this.tick - lease.grantedTick > 12 && distance > 4.5)) {
         this.portalLeases.delete(portalId);
         const queue = (this.portalQueues.get(portalId) ?? []).filter((residentId) => residentId !== lease.residentId);
         if (queue.length) this.portalQueues.set(portalId, queue);
@@ -758,6 +957,7 @@ export class FlatworldSimulation {
       for (let second = first + 1; second < count; second += 1) {
         const b = this.residents[second];
         if (b.dimensionalState !== DimensionalState.OnPlane) continue;
+        if (Math.abs(a.position.x - b.position.x) > 12 || Math.abs(a.position.z - b.position.z) > 12) continue;
         const futureA = { x: poses[first].position.x + desired[first].x * 0.55, z: poses[first].position.z + desired[first].z * 0.55 };
         const futureB = { x: poses[second].position.x + desired[second].x * 0.55, z: poses[second].position.z + desired[second].z * 0.55 };
         let dx = futureA.x - futureB.x;
@@ -787,11 +987,11 @@ export class FlatworldSimulation {
       if (resident.dimensionalState !== DimensionalState.OnPlane) return { ...resident.position };
       const maximum = resident.controller === "player"
         ? resident.input.sprint ? PLAYER_BRISK_SPEED : PLAYER_WALK_SPEED
-        : WALK_SPEED;
+        : this.walkingSpeed(resident);
       const acceleration = resident.controller === "player" ? PLAYER_ACCELERATION : ACCELERATION;
       const normalized = normalize({ x: desired[index].x / maximum, z: desired[index].z / maximum });
       const targetVelocity = { x: normalized.x * maximum, z: normalized.z * maximum };
-      if (!this.portalPermission(resident, targetVelocity, dt)) return { ...resident.position };
+      this.yieldAtDoor(resident, targetVelocity);
       const velocity = {
         x: moveToward(resident.velocity.x, targetVelocity.x, acceleration * dt),
         z: moveToward(resident.velocity.z, targetVelocity.z, acceleration * dt)
@@ -799,7 +999,8 @@ export class FlatworldSimulation {
       return this.slideAlongWall(resident, velocity, dt);
     });
 
-    for (let iteration = 0; iteration < 3; iteration += 1) {
+    for (let iteration = 0; iteration < 6; iteration += 1) {
+      let touched = false;
       for (let first = 0; first < count; first += 1) {
         const a = this.residents[first];
         if (a.dimensionalState !== DimensionalState.OnPlane) continue;
@@ -810,7 +1011,8 @@ export class FlatworldSimulation {
           let dz = candidates[first].z - candidates[second].z;
           let distance = Math.hypot(dx, dz);
           const minimum = collisionRadius(a) + collisionRadius(b) + 0.01;
-          if (distance >= minimum) continue;
+          if (distance >= minimum - 0.0001) continue;
+          touched = true;
           if (distance < 0.0001) {
             const angle = ((a.id + 1) * 2.399963229728653) % (Math.PI * 2);
             dx = Math.cos(angle);
@@ -821,12 +1023,26 @@ export class FlatworldSimulation {
           const nx = dx / distance;
           const nz = dz / distance;
           const aShare = a.controller === "player" && b.controller !== "player" ? 0.2 : b.controller === "player" && a.controller !== "player" ? 0.8 : 0.5;
-          const nextA = { x: candidates[first].x + nx * overlap * aShare, z: candidates[first].z + nz * overlap * aShare };
-          const nextB = { x: candidates[second].x - nx * overlap * (1 - aShare), z: candidates[second].z - nz * overlap * (1 - aShare) };
-          if (!wallCollision(nextA, collisionRadius(a), this.world.walls)) candidates[first] = nextA;
-          if (!wallCollision(nextB, collisionRadius(b), this.world.walls)) candidates[second] = nextB;
+          // Against a wall a body may have no room for its half of the
+          // correction. Transfer the remainder instead of losing it every tick.
+          const push = (index: number, amount: number) => {
+            const point = candidates[index];
+            const radius = collisionRadius(this.residents[index]);
+            const next = { x: point.x + nx * amount, z: point.z + nz * amount };
+            if (wallCollision(next, radius, this.world.walls)) {
+              if (!wallCollision({ x: next.x, z: point.z }, radius, this.world.walls)) next.z = point.z;
+              else if (!wallCollision({ x: point.x, z: next.z }, radius, this.world.walls)) next.x = point.x;
+              else return 0;
+            }
+            candidates[index] = next;
+            return (next.x - point.x) * nx + (next.z - point.z) * nz;
+          };
+          const moved = push(first, overlap * aShare);
+          const rest = overlap - moved + push(second, moved - overlap);
+          if (rest > 0.0001) push(first, rest);
         }
       }
+      if (!touched) break;
     }
 
     this.residents.forEach((resident, index) => {
@@ -861,6 +1077,7 @@ export class FlatworldSimulation {
         }
         return;
       }
+      resident.waitSeconds = 0;
       if (resident.routeStatus !== "routing") return;
       const remaining = this.routeDistance(resident);
       if (remaining < resident.lastRouteDistance - 0.02) {
@@ -883,9 +1100,9 @@ export class FlatworldSimulation {
         }
       }
       if (resident.stuckSeconds > 6) {
-        this.releaseReservation(resident);
+        // Retry through the normal scheduler so needs and parcels retain priority.
         resident.scheduleKey = "";
-        this.applyPlan(resident, this.schedulePlan(resident), true);
+        resident.dwellUntilMinute = 0;
       }
     });
     this.releaseFinishedPortalLeases();
@@ -1046,6 +1263,7 @@ export class FlatworldSimulation {
       blockedEventSent: false
     };
     this.residents.push(resident);
+    this.economy.accounts.push(newAccount(id));
     this.emit("arrival", `${resident.name} joins ${home.shortName} and takes work at ${workplace.shortName}.`, [id], resident.position, home.id);
     return { ok: true, message: `${resident.name} has joined the town, living at ${home.shortName} and working at ${workplace.shortName}.`, resident: staticResident };
   }
@@ -1314,6 +1532,8 @@ export class FlatworldSimulation {
       data[offset + 9] = resident.velocity.z;
       const remaining = this.routeDistance(resident);
       telemetry.push({
+        deliveryRoute: this.economy.accounts[resident.id].parcel && resident.goal === "delivery" && resident.destinationBuildingId !== null && resident.routeStatus === "routing"
+          ? resident.route.slice(resident.routeIndex) : undefined,
         residentId: resident.id,
         action: resident.action,
         goal: resident.goal,
@@ -1332,12 +1552,13 @@ export class FlatworldSimulation {
         needs: copyNeeds(resident.needs)
       });
     });
-    return { tick: this.tick, timeMinutes: this.timeMinutes, day: this.day, stride, residentCount: this.residents.length, data, telemetry };
+    return { economy: this.economy, tick: this.tick, timeMinutes: this.timeMinutes, day: this.day, stride, residentCount: this.residents.length, data, telemetry };
   }
 
   save(): WorldSaveV3 {
     return {
       version: 3,
+      economy: structuredClone(this.economy),
       generatorVersion: 3,
       seed: this.world.seed,
       tick: this.tick,
@@ -1368,6 +1589,8 @@ export class FlatworldSimulation {
         destinationBuildingId: resident.destinationBuildingId,
         destinationAnchorId: resident.destinationAnchorId,
         dwellUntilMinute: resident.dwellUntilMinute,
+        routeWorkerStop: resident.routeWorkerStop,
+        lastConversationDay: resident.lastConversationDay,
         controller: resident.controller,
         needs: copyNeeds(resident.needs),
         institutionalStatus: resident.institutionalStatus,
@@ -1422,14 +1645,16 @@ export class FlatworldSimulation {
       retryAtMinute: 0,
       lastClearPosition: { ...resident.position },
       playerBlockedSeconds: 0,
-      routeWorkerStop: 0,
+      routeWorkerStop: resident.routeWorkerStop ?? 0,
       blockedEventSent: false
     }));
-    this.events = save.events;
+    this.economy = save.version === 3 && save.economy ? structuredClone(save.economy)
+      : openEconomy(this.world, this.residents.length, this.day);
+    this.events = [...save.events];
     this.eventId = Math.max(0, ...save.events.map((event) => event.id)) + 1;
     this.nextPortalId = Math.max(0, ...this.world.portals.map((portal) => portal.id)) + 1;
     this.residents.forEach((resident) => {
-      if (resident.controller === "ai") this.applyPlan(resident, this.schedulePlan(resident), true);
+      if (resident.dimensionalState === DimensionalState.OnPlane) this.applyPlan(resident, this.schedulePlan(resident), true);
     });
     this.emit("world", "A remembered town settles back onto the plane.", []);
   }

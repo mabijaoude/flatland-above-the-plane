@@ -1,4 +1,4 @@
-import { Eye, MapPin, RotateCcw, Users, X } from "lucide-react";
+import { Eye, MapPin, Store, RotateCcw, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { inspectVenue } from "../simulation/placement";
 import { midpoint } from "../simulation/geometry";
@@ -16,6 +16,7 @@ type BuildingProps = {
   onChange: (venue: Venue) => void;
   onUndo: () => void;
   onBring: () => void;
+  onMarket?: () => void;
   onFollow: (id: number) => void;
   onClose: () => void;
 };
@@ -27,9 +28,16 @@ function edgeName(venue: Venue, point: Vec2) {
 }
 
 export function BuildingInspector({
-  world, venue, residents, snapshot, undoAvailable, onEdit, onChange, onUndo, onBring, onFollow, onClose
+  world, venue, residents, snapshot, undoAvailable, onEdit, onChange, onUndo, onBring, onMarket, onFollow, onClose
 }: BuildingProps) {
   const { residentIds, open, portals, walls } = inspectVenue(world, venue, snapshot);
+  const e = snapshot.economy;
+  const reader = e?.readers.find(item => item.venueId === venue.id);
+  const stock = !e ? "" : venue.id === world.groceryId ? e.provisions + " provisions"
+    : venue.id === world.restaurantId ? e.meals + " meals · " + e.ingredients + " supplies"
+    : venue.id === world.printworksId ? e.sheets + " printed sheets"
+    : reader ? reader.sheets + " printed sheets" : "";
+  const carrier = e?.accounts.findIndex(a => a.parcel?.target === venue.id) ?? -1;
   const [group, setGroup] = useState<number[]>([]);
   const selector = useRef<HTMLSelectElement>(null);
   useEffect(() => {
@@ -75,6 +83,11 @@ export function BuildingInspector({
         <button onClick={onBring}><Users />Bring a citizen</button>
         <button disabled={!undoAvailable} onClick={onUndo} title="Undo the last wall edit" aria-label="Undo last boundary edit"><RotateCcw />Undo</button>
       </div>
+      {stock && onMarket && <button className="building-stock" onClick={onMarket}>
+        <Store /><span>{stock}{carrier >= 0 && <small>
+          {residents[carrier].name} · {open ? "delivery due" : "door sealed"}
+        </small>}</span>Ledger
+      </button>}
       {visible.length > 0 && (
         <ul aria-label="Citizens at this building">
           {visible.map(id => (

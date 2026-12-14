@@ -51,6 +51,7 @@ type SceneProps = {
   resetSignal: number;
   restorePose?: CameraPoseSave;
   restorePoseSignal: number;
+  showTrade?: boolean;
   previewTarget?: Vec2;
   venueFocus?: { center: Vec2; signal: number };
   onSelect: (id: number) => void;
@@ -127,8 +128,9 @@ function interpolatedPose(history: SnapshotHistory, residentId: number | null, n
   };
 }
 
-function CameraController({ snapshot, experience, cameraInput, frameSignal, resetSignal, venueFocus, restorePose, restorePoseSignal, controls, manualLookUntil, onCameraPose }: Pick<SceneProps, "snapshot" | "experience" | "cameraInput" | "frameSignal" | "resetSignal" | "venueFocus" | "restorePose" | "restorePoseSignal" | "onCameraPose"> & { controls: React.RefObject<any>; manualLookUntil: React.MutableRefObject<number> }) {
+function CameraController({ showTrade, snapshot, experience, cameraInput, frameSignal, resetSignal, venueFocus, restorePose, restorePoseSignal, controls, manualLookUntil, onCameraPose }: Pick<SceneProps, "showTrade" | "snapshot" | "experience" | "cameraInput" | "frameSignal" | "resetSignal" | "venueFocus" | "restorePose" | "restorePoseSignal" | "onCameraPose"> & { controls: React.RefObject<any>; manualLookUntil: React.MutableRefObject<number> }) {
   const { camera, size } = useThree();
+  const marketView = useRef<{ aspect: number; position: THREE.Vector3; target: THREE.Vector3; zoom: number } | undefined>(undefined);
   const lastVenueFrame = useRef<string | undefined>(undefined);
   const automaticSurvey = useRef<{ aspect: number; lastInteraction: number } | undefined>(undefined);
   const lastFrameSignal = useRef(frameSignal);
@@ -169,6 +171,34 @@ function CameraController({ snapshot, experience, cameraInput, frameSignal, rese
       camera.lookAt(focus);
       orbit?.target.copy(focus);
       return;
+    }
+    // The ledger owns a temporary wide view. Refit after its panel resizes
+    // the canvas, then allow the user to pan and zoom until it closes.
+    if (showTrade && experience.controlledResidentId === null && experience.carriedResidentId === null) {
+      if (marketView.current?.aspect !== aspect) {
+        marketView.current ??= { aspect, position: camera.position.clone(), target: orbit.target.clone(), zoom: camera.zoom };
+        marketView.current.aspect = aspect;
+        const focus = new THREE.Vector3(0, 0, 3);
+        camera.position.set(0, 1, 0.15).setLength(Math.min(SURVEY_MAX_DISTANCE, framingDistance(aspect, 155, 114))).add(focus);
+        if (camera instanceof THREE.OrthographicCamera) {
+          camera.zoom = Math.min(size.width / 155, size.height / 114);
+          camera.updateProjectionMatrix();
+        }
+        orbit.target.copy(focus);
+        camera.lookAt(focus);
+        orbit.update();
+      }
+      return;
+    }
+    if (marketView.current) {
+      const { position, target, zoom } = marketView.current;
+      camera.position.copy(position);
+      camera.zoom = zoom;
+      camera.updateProjectionMatrix();
+      orbit.target.copy(target);
+      camera.lookAt(target);
+      orbit.update();
+      marketView.current = undefined;
     }
     const survey = () => {
       const { x, y, z } = SURVEY_CAMERA_POSITION;
@@ -830,7 +860,7 @@ function GroundInteraction({ world, mode, tool, residents, snapshot, carriedId, 
   const makePlacementPreview = (point: Vec2) => {
     if (!snapshot || carriedId === null) return { point, valid: false, reason: "Select a lifted citizen first." };
     const issue = previewLandingIssue(world, residents, snapshot, carriedId, point);
-    return { point, valid: !issue, reason: issue ?? `${activationVerb} to return the citizen here.` };
+    return { point, valid: !issue, reason: issue ?? (activationVerb === "Tap" ? "Tap to land here." : "Click to mark this spot.") };
   };
   const placementPreview = placementPoint && placementActive ? makePlacementPreview(placementPoint) : undefined;
   const clearBoundarySwap = useCallback(() => {
@@ -993,8 +1023,16 @@ function Scene(props: SceneProps) {
       <Atlas world={props.world} quality={props.quality} />
       {focusedVenue && <VenueDetail venue={focusedVenue} rehearsal={!!experiment} /> }
       <Boundaries world={props.world} />
+      {props.showTrade && props.snapshot && <DeliveryRoutes snapshot={props.snapshot} residents={props.residents} />}
       {!experiment && <DestinationPulse world={props.world} snapshot={props.snapshot} selectedId={props.experience.selectedResidentId} />}
-      {props.previewTarget && !experiment && <TargetPreviewMarker point={props.previewTarget} />}
+      {props.previewTarget && !experiment && <>
+        <TargetPreviewMarker point={props.previewTarget} />
+        {props.experience.interventionTool === "reinsert" && (
+          <Html center position={[props.previewTarget.x, 0.3, props.previewTarget.z]} zIndexRange={[6, 4]} style={{ pointerEvents: "none" }}>
+            <span className="map-folio">Marked spot</span>
+          </Html>
+        )}
+      </>}
       {experiment && props.snapshot && <ExperimentMarks snapshot={props.snapshot} />}
       <Residents
         residents={props.residents}
@@ -1036,6 +1074,7 @@ function Scene(props: SceneProps) {
         onEnd={() => { manualLookUntil.current = performance.now() + 1200; }}
       />
       <CameraController
+        showTrade={props.showTrade}
         snapshot={props.snapshot}
         experience={props.experience}
         cameraInput={props.cameraInput}
@@ -1097,4 +1136,31 @@ export function FlatworldScene(props: SceneProps) {
       <Scene {...props} />
     </Canvas>
   );
+}
+
+/** Mark the actual remaining waypoints. No line is drawn through a sealed room. */
+function DeliveryRoutes({ snapshot, residents }: { snapshot: RenderSnapshot; residents: ResidentStatic[] }) {
+  const e = snapshot.economy;
+  if (!e) return null;
+  const open = e.market.until > (snapshot.day - 1) * 1440 + snapshot.timeMinutes;
+  return <>
+    {open && <Html center position={[0, 0.3, 1]} zIndexRange={[6, 4]} style={{ pointerEvents: "none" }}>
+      <span className="map-folio stall-mark">Penny market</span>
+    </Html>}
+    {snapshot.telemetry.map((t, id) => {
+      const order = e.accounts[id]?.parcel;
+      const offset = id * snapshot.stride;
+      if (!order || snapshot.data[offset + 4] !== 0) return null;
+      const print = order.kind === "print";
+      const x = snapshot.data[offset], z = snapshot.data[offset + 1];
+      const points: [number, number, number][] = [[x, 0.17, z]];
+      for (const pt of t.deliveryRoute ?? []) points.push([pt.x, 0.17, pt.z]);
+      return <group key={id}>
+        {points.length > 1 && <Line points={points} color={print ? "#ad3d20" : "#136963"} lineWidth={2} dashed dashSize={1.1} gapSize={0.6} />}
+        <Html center position={[x, 0.22, z]} zIndexRange={[7, 5]} style={{ pointerEvents: "none" }}>
+          <span className={"map-folio " + (print ? "print-route" : "food-route")}>{residents[id]?.name.split(" ")[0]}</span>
+        </Html>
+      </group>;
+    })}
+  </>;
 }

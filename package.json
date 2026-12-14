@@ -1,6 +1,6 @@
 {
   "name": "flatland-above-the-plane",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "An interactive 2D to 3D to 4D thought experiment inspired by Flatland.",
   "license": "MIT",
   "private": true,

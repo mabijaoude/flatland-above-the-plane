@@ -15,8 +15,12 @@ const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined
 });
 const errors = [];
-async function visit(viewport = { width: 1440, height: 900 }) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, reducedMotion: "reduce" });
+async function visit(viewport = { width: 1440, height: 900 }, touch = false) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, reducedMotion: "reduce", hasTouch: touch, isMobile: touch });
+  const config = await context.request.get(new URL("/runtime-config.json", baseURL).href);
+  if (!config.ok() || (await config.json()).analytics.enabled !== false) {
+    throw new Error("Use a development server with Analytics disabled.");
+  }
   const page = await context.newPage();
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(baseURL);
@@ -35,23 +39,30 @@ async function capture(page, name) {
 }
 try {
   const town = await visit();
-  await capture(town, "v2-title");
   const press = name => town.getByRole("button", { name, exact: true }).click();
   await press("Explore freely");
   await expect(town.locator("#flatworld-canvas canvas")).toBeVisible();
-  await capture(town, "v2-town");
-  await town.keyboard.press("Control+k");
-  await town.getByRole("searchbox").fill("Soren Abbott");
-  await press("Pick up Soren Abbott");
-  await expect(town.getByText("Soren Abbott is in hand.", { exact: true })).toBeVisible();
-  await capture(town, "v2-lift");
+  await press("Market");
+  await press("Ring the market bell");
+  await town.getByRole("combobox", { name: "Town speed" }).selectOption("4");
+  // Both parcels are on the road at this time in the default town.
+  await town.locator(".market-ledger .eyebrow").filter({ hasText: /09:3[5-9]|09:4[0-5]/ }).waitFor();
+  await press("Pause town clock");
+  await town.getByRole("combobox", { name: "Town speed" }).selectOption("1");
+  await expect(town.getByText("Carrying 5 sheets", { exact: true })).toBeVisible();
+  await capture(town, "v2.1-ledger");
+  await press("Follow Soren Abbott");
+  await capture(town, "v2.1-follow");
   await town.context().close();
 
-  const social = await visit({ width: 1200, height: 630 });
-  await social.screenshot({
-    path: fileURLToPath(new URL("../public/social-preview.jpg", import.meta.url)),
-    type: "jpeg", quality: 90, animations: "disabled"
-  });
+  const phone = await visit({ width: 390, height: 844 }, true);
+  const tap = name => phone.getByRole("button", { name, exact: true }).tap();
+  await tap("Explore freely");
+  await tap("Open town controls");
+  await capture(phone, "v2.1-menu");
+  await tap("Market & deliveries");
+  await capture(phone, "v2.1-touch");
+  await phone.context().close();
   if (errors.length) throw new Error(`Application errors during capture: ${errors.join("; ")}`);
 } finally {
   await browser.close();

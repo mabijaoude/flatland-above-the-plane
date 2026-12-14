@@ -42,6 +42,35 @@ function matches(value: unknown, ...choices: unknown[]) {
   return choices.includes(value);
 }
 
+// Earlier V3 towns do not have accounts. Only initialise missing ledgers,
+// never partially trust a damaged delivery or a non-existent recipient.
+function validEconomy(value: unknown, world: ReturnType<typeof buildWorld>["world"], count: number, day: number) {
+  if (value === undefined) return true;
+  if (!record(value) || value.day !== day || !record(value.market) ||
+      !Array.isArray(value.accounts) || value.accounts.length !== count ||
+      ![value.provisions, value.ingredients, value.meals, value.sheets, value.deliveries,
+        value.purchases, value.takings, value.wages].every(integer)) return false;
+  const { market } = value;
+  if (!integer(market.sales) || !integer(market.vendor) || market.vendor >= count ||
+      !integer(market.day) || market.day > day || typeof market.until !== "number" ||
+      !Number.isFinite(market.until) || market.until < 0 || market.until > market.day * 1440) return false;
+  const readers = world.buildings.filter(b => ["school", "research", "clinic", "civic", "archive"].includes(b.kind));
+  if (!Array.isArray(value.readers) || value.readers.length !== readers.length ||
+      !all(value.readers, (r, i) => record(r) && r.venueId === readers[i].id && integer(r.sheets))) return false;
+  const orders = new Set<string>();
+  return all(value.accounts, a => {
+    if (!record(a) || !integer(a.pence) || !integer(a.pantry) || a.pantry > 3 ||
+        typeof a.workMinutes !== "number" || !(a.workMinutes >= 0 && a.workMinutes < 45) ||
+        ![a.lastShop, a.lastMeal, a.marketVisit].every(v => integer(v) && v <= day)) return false;
+    const p = a.parcel;
+    if (p === undefined) return true;
+    if (!record(p) || typeof p.kind !== "string" || orders.has(p.kind) || !integer(p.units)) return false;
+    orders.add(p.kind);
+    return (p.kind === "print" && p.units <= 5 && readers.some(b => b.id === p.target)) ||
+      (p.kind === "food" && p.units <= 6 && p.target === world.restaurantId);
+  });
+}
+
 function savedWorld(value: unknown): value is FlatworldSaveV2 | FlatworldSaveV3 {
   if (!record(value) || !matches(value.version, 2, 3) ||
       typeof value.savedAt !== "string" || !Number.isFinite(Date.parse(value.savedAt))) return false;
@@ -65,6 +94,7 @@ function savedWorld(value: unknown): value is FlatworldSaveV2 | FlatworldSaveV3 
         matches(pose.projection, "perspective", "orthographic")))) return false;
 
   const { world } = buildWorld(sim.seed);
+  if (value.version === 3 && !validEconomy(sim.economy, world, count, sim.day)) return false;
   const venueIds = new Set(world.buildings.map((venue) => venue.regionId));
   const venueId = (id: unknown) => integer(id) && venueIds.has(id);
   const inTown = (p: unknown) => point(p) && p.x >= world.bounds.minX && p.x <= world.bounds.maxX &&
@@ -80,6 +110,8 @@ function savedWorld(value: unknown): value is FlatworldSaveV2 | FlatworldSaveV3 
       matches(r.dimensionalState, DimensionalState.OnPlane, DimensionalState.OffPlane) &&
       matches(r.action, ...ACTIONS) && matches(r.controller, "ai", "player") &&
       matches(r.goal, "home", "work", "meal", "errand", "leisure", "delivery", "seek-exit") &&
+      (r.routeWorkerStop === undefined || integer(r.routeWorkerStop)) &&
+      (r.lastConversationDay === undefined || integer(r.lastConversationDay)) &&
       (r.destinationBuildingId === null || venueId(r.destinationBuildingId)) &&
       (r.destinationAnchorId === null || typeof r.destinationAnchorId === "string") &&
       [r.dwellUntilMinute, r.institutionalStatus, r.higherDimensionBelief,
@@ -101,7 +133,7 @@ function savedWorld(value: unknown): value is FlatworldSaveV2 | FlatworldSaveV3 
       (w.heritage === undefined || typeof w.heritage === "boolean")) &&
     uniqueEntries(sim.portals, (p) => edge(p) && connection(p)) &&
     uniqueEntries(sim.events, (e) => integer(e.tick) && typeof e.summary === "string" &&
-      matches(e.type, "world", "activity", "arrival", "encounter", "dimensional", "intervention", "route") &&
+      matches(e.type, "world", "trade", "activity", "arrival", "encounter", "dimensional", "intervention", "route") &&
       all(e.actors, residentId) && (e.position === undefined || point(e.position)) &&
       (e.venueId === undefined || venueId(e.venueId)) && (e.day === undefined || integer(e.day)) &&
       (e.timeMinutes === undefined || Number.isFinite(e.timeMinutes)));

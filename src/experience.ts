@@ -5,6 +5,7 @@ export type AppOverlay =
   | "none"
   | "people"
   | "town"
+  | "market"
   | "gazette"
   | "book"
   | "about"

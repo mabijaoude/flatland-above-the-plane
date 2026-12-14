@@ -149,6 +149,15 @@ function rawPath(world: WorldStatic, start: Vec2, target: Vec2, radius: number):
   if (!findRegionPath(startRegion, targetRegion, world.portals, radius * 2 + 0.18).length) return [];
   if (lineClear(world, start, target, radius)) return [target];
 
+  // A neighbour can nudge a resting citizen inside the planner's extra
+  // clearance. A rounded start cell at a corner may then have no free neighbours.
+  // Walk to a safe interior point first, never across a room boundary.
+  if (startRegion !== 0 && startRegion === targetRegion && wallCollision(start, radius + CLEARANCE, world.walls)) {
+    const room = world.buildings.find(b => b.regionId === startRegion)!;
+    if (lineClear(world, start, room.center, radius - CLEARANCE) && lineClear(world, room.center, target, radius)) {
+      return [room.center, target];
+    }
+  }
   const grid = navigationGrid(world, radius);
   const startCell = toGrid(world, start);
   const targetCell = toGrid(world, target);

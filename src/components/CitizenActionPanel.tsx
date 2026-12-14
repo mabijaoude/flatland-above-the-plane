@@ -7,6 +7,8 @@ import {
   ScanLine,
   UserRoundPlus
 } from "lucide-react";
+import type { Account } from "../simulation/economy";
+import type { ResidentTelemetry } from "../types";
 import type { InterventionTool } from "../experience";
 import { DimensionalState, type CameraMode, type ResidentStatic } from "../types";
 
@@ -42,6 +44,8 @@ type CitizenActionPanelProps = {
   residents: ResidentStatic[];
   stage: CitizenActionStage;
   summary: string;
+  account?: Account;
+  telemetry?: ResidentTelemetry;
   dimensionalState: DimensionalState;
   followed: boolean;
   camera: CameraMode;
@@ -60,6 +64,7 @@ type CitizenActionPanelProps = {
   onRelease: () => void;
   onDrop: () => void;
   showDropAction: boolean;
+  landingMarked?: boolean;
   showDirectActions?: boolean;
   compactSelection?: boolean;
   onTogglePlacement: () => void;
@@ -70,6 +75,8 @@ export function CitizenActionPanel({
   residents,
   stage,
   summary,
+  account,
+  telemetry,
   dimensionalState,
   followed,
   camera,
@@ -88,6 +95,7 @@ export function CitizenActionPanel({
   onRelease,
   onDrop,
   showDropAction,
+  landingMarked,
   showDirectActions = true,
   compactSelection = false,
   onTogglePlacement
@@ -108,35 +116,42 @@ export function CitizenActionPanel({
       )}
 
       {stage !== "carry" && (
-        <p className="action-citizen-summary">
+        <div className="action-citizen-summary">
+          <span>{resident.sides} sides · {resident.role}{account && <> · {account.pence}d · {account.pantry} {account.pantry === 1 ? "meal" : "meals"} packed</>}</span>
           <strong>{stage === "direct" ? "Their routine is paused while you control them." : summary}</strong>
-          <span>{resident.sides} sides · {resident.role}</span>
-        </p>
+          {stage === "choose" && telemetry?.routeStatus === "routing" && <>
+            {summary !== telemetry.intent && <span>{telemetry.intent}</span>}
+            <progress aria-label="Journey progress" value={telemetry.routeProgress} max={1} />
+          </>}
+        </div>
       )}
 
       {stage === "choose" && (
         <>
           <div className={`action-choice-grid action-citizen-actions${compactSelection ? " is-compact-selection" : ""}`}>
-            <button className="join-choice" aria-keyshortcuts="F" onClick={followed ? onStopFollowing : onFollow}>
+            <button className={followed ? "join-choice" : "join-choice is-primary"} aria-keyshortcuts="F" onClick={followed ? onStopFollowing : onFollow}>
               <Eye />
-              <span>{followed ? "Stop following" : "Follow"}<small>{followed ? "Return to the town view." : "Stay with their real routine."}</small></span>
+              <span>{followed ? "Stop following" : "Follow"}<small>{followed ? "Return to town" : "Watch their day"}</small></span>
               <kbd>F</kbd>
             </button>
-            <button className="join-choice is-primary" aria-keyshortcuts="E" disabled={dimensionalState !== DimensionalState.OnPlane} onClick={onPickUp}>
-              <Box />
-              <span>Pick up<small>Lift them directly above the plane.</small></span>
-              <kbd>E</kbd>
-            </button>
+            {!compactSelection && (
+              <button className="join-choice" aria-keyshortcuts="V" onClick={() => onSetCamera("native")}>
+                <ScanLine /><span>Native vision<small>See through their eyes</small></span><kbd>V</kbd>
+              </button>
+            )}
             <button className="join-choice" aria-keyshortcuts="C" disabled={dimensionalState !== DimensionalState.OnPlane} onClick={onTakeControl}>
-              <CircleDot />
-              <span>Control<small>Move them yourself on the plane.</small></span>
-              <kbd>C</kbd>
+              <CircleDot /><span>Control<small>Walk on the plane</small></span><kbd>C</kbd>
+            </button>
+            <button className="join-choice" aria-keyshortcuts="E" disabled={dimensionalState !== DimensionalState.OnPlane} onClick={onPickUp}>
+              <Box /><span>Pick up<small>Lift into 3D</small></span><kbd>E</kbd>
             </button>
           </div>
-          {followed && !compactSelection && (
-            <button className="join-choice" aria-keyshortcuts="V" onClick={() => onSetCamera("native")}>
-              <ScanLine /><span>Native vision<small>See the line of sight inside the plane.</small></span><kbd>V</kbd>
-            </button>
+          {telemetry && !compactSelection && (
+            <details className="citizen-needs">
+              <summary>Daily needs</summary>
+              {(["nourishment", "rest", "belonging", "purpose"] as const).map(need =>
+                <label key={need}>{need}<meter min="0" max="1" value={telemetry.needs[need]} /></label>)}
+            </details>
           )}
           {dimensionalState === DimensionalState.OnPlane && !compactSelection && (
             <button className="join-choice create-choice" onClick={onOpenCreator}>
@@ -190,9 +205,11 @@ export function CitizenActionPanel({
           </div>
           <p className={`carry-hint${falling ? " is-falling" : ""}`}>
             <strong>{falling ? `${resident.name} is falling.` : `${resident.name} is in hand.`}</strong>{" "}
-            {falling ? "Height is closing until they meet the plane again." : "Move above Flatland or choose a landing point below."}
+            {falling ? "Height is closing until they meet the plane again."
+              : landingMarked ? "Review the marked spot before you land."
+              : "Move above Flatland or choose a landing point below."}
           </p>
-          {!compactSelection && !falling && (
+          {!compactSelection && !falling && tool !== "reinsert" && (
             <div className="action-control-hint" aria-label="Carrying controls">
               <span><kbd>WASD</kbd>Move</span>
               <span><kbd>Q / E</kbd>Height</span>
@@ -203,14 +220,14 @@ export function CitizenActionPanel({
               <Box /><span>Place here<small>Return them to the point directly below.</small></span><kbd>Space</kbd>
             </button>
           )}
-          {!falling && (
+          {!falling && !landingMarked && (
             <button
               className={`join-choice precise-placement-choice ${tool === "reinsert" ? "is-selected" : ""}`}
               aria-pressed={tool === "reinsert"}
               aria-keyshortcuts={tool === "reinsert" ? "Escape" : undefined}
               onClick={onTogglePlacement}
             >
-              <Map /><span>{tool === "reinsert" ? "Choose a green spot" : "Choose exact spot"}<small>{tool === "reinsert" ? "Use the map to place; Escape cancels." : "Select a different clear point on the map."}</small></span>
+              <Map /><span>{tool === "reinsert" ? "Choose a green spot" : "Choose exact spot"}<small>{tool === "reinsert" ? "Preview on the map. Escape cancels." : "Review a point on the map before landing."}</small></span>
               {tool === "reinsert" && <kbd>Esc</kbd>}
             </button>
           )}

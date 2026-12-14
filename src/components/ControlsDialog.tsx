@@ -81,16 +81,17 @@ export function ControlsDialog({ onClose }: ControlsDialogProps) {
             <li><strong>Find</strong> the Closed Room in the town view. Its boundary starts sealed.</li>
             <li><strong>Pick up</strong> a citizen and carry them above the wall.</li>
             <li><strong>Place</strong> them inside with Choose exact spot, then lift them back out.</li>
-            <li><strong>Leave the wall closed.</strong> The extra direction—not an opening—makes the journey possible.</li>
+            <li><strong>Leave the wall closed.</strong> The extra direction makes the journey possible.</li>
           </ol>
         </div>
         <div className="controls-dialog__platforms">
           <section aria-labelledby="desktop-controls-title">
             <h3 id="desktop-controls-title">Desktop</h3>
             <dl>
+              <div><dt>Town</dt><dd>P pauses or resumes. L opens the Market. Change speed beside the clock or in Menu → View &amp; pace.</dd></div>
               <div><dt>Look around</dt><dd>Left-drag pans, right-drag rotates, wheel zooms, and WASD moves the view. R recentres.</dd></div>
               <div><dt>Citizen</dt><dd>Click a citizen, then F follows or stops following, E picks them up, and C starts or stops direct control. Ctrl/⌘ K opens Find citizen.</dd></div>
-              <div><dt>Carry</dt><dd>WASD moves, Q/E changes height, and Shift accelerates. Space places directly below; Choose exact spot lets you click a green map target.</dd></div>
+              <div><dt>Carry</dt><dd>WASD moves, Q/E changes height, and Shift accelerates. Space places directly below. Choose exact spot, click a clear target and press Enter to confirm.</dd></div>
               <div><dt>Edit walls</dt><dd>T starts editing. Hover a wall or opening, then use its red Remove wall or green Add wall button. Ctrl/⌘ Z undoes.</dd></div>
               <div><dt>View</dt><dd>V enters Native vision and O changes the survey projection. Escape steps back from the current view or action.</dd></div>
             </dl>
@@ -98,9 +99,10 @@ export function ControlsDialog({ onClose }: ControlsDialogProps) {
           <section aria-labelledby="touch-controls-title">
             <h3 id="touch-controls-title">Phone &amp; tablet</h3>
             <dl>
+              <div><dt>Market</dt><dd>Tap Market to follow a delivery or ring the bell. Menu → View &amp; pace changes the clock speed.</dd></div>
               <div><dt>Look around</dt><dd>Drag the town to look and pinch to zoom. Use Find citizen when the streets become crowded.</dd></div>
-              <div><dt>Citizen</dt><dd>Tap a citizen for Follow and Pick up. While following, Their view and Stop remain visible; tap the citizen’s name for more actions.</dd></div>
-              <div><dt>Carry</dt><dd>Fly with the movement pad. Place here returns them below; Choose spot switches to the map, where one green tap places them.</dd></div>
+              <div><dt>Citizen</dt><dd>Tap a citizen for Follow and Pick up. While following, View opens Native vision and Stop leaves the citizen. Tap the citizen’s name for more actions.</dd></div>
+              <div><dt>Carry</dt><dd>Fly with the movement pad. Place here returns them below. Choose spot switches to the map, where one green tap places them.</dd></div>
               <div><dt>Edit walls</dt><dd>Open Edit walls, tap a wall or opening, then use the action beside it. Undo, Reset, and Done stay in the bottom bar.</dd></div>
             </dl>
           </section>
