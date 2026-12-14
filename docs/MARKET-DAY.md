@@ -10,8 +10,8 @@ The comparison used a local dev copy of [v0.2.0](https://github.com/mabijaoude/f
 
 | Task | What the comparison exposed | v2.1 |
 | --- | --- | --- |
-| Place someone precisely | v2.0 immediately acted on a desktop click. | Mark the spot, change it or press Enter. Touch keeps one-tap placement. |
-| Choose a doorway | Interior landings had displaced named entrances. | Choose an entrance, interior or public place from the same list. |
+| Place someone precisely | The original let you review a named point. That option disappeared in v2.0. | Choose exact spot, then mark a point or select a name. Change it or press Enter. Touch keeps one-tap placement. |
+| Choose a doorway | Interior landings had displaced named entrances. | Choose an entrance just inside the door, a free interior spot or a public place from the same list. |
 | Find a first action | The earlier introduction offered a suggestion. Free exploration lost that cue. | A dismissible prompt opens a live delivery. Market is always in the main toolbar. |
 | Find a save or a lesson | Everyday actions and experiments shared a long menu. | Town includes save status and restore. View & pace includes the clock. Library gathers the tour, experiments and book. |
 | Choose how to observe | It took several steps to watch a citizen from inside the plane. | Select a citizen and choose Native vision, or press V. Follow and Control are separate choices. |

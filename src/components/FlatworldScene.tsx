@@ -52,7 +52,7 @@ type SceneProps = {
   restorePose?: CameraPoseSave;
   restorePoseSignal: number;
   showTrade?: boolean;
-  previewTarget?: Vec2;
+  previewTarget?: Vec2 & { label?: string };
   venueFocus?: { center: Vec2; signal: number };
   onSelect: (id: number) => void;
   onWorldPoint: (point: Vec2) => void;
@@ -128,9 +128,9 @@ function interpolatedPose(history: SnapshotHistory, residentId: number | null, n
   };
 }
 
-function CameraController({ showTrade, snapshot, experience, cameraInput, frameSignal, resetSignal, venueFocus, restorePose, restorePoseSignal, controls, manualLookUntil, onCameraPose }: Pick<SceneProps, "showTrade" | "snapshot" | "experience" | "cameraInput" | "frameSignal" | "resetSignal" | "venueFocus" | "restorePose" | "restorePoseSignal" | "onCameraPose"> & { controls: React.RefObject<any>; manualLookUntil: React.MutableRefObject<number> }) {
+function CameraController({ showTrade, previewTarget, snapshot, experience, cameraInput, frameSignal, resetSignal, venueFocus, restorePose, restorePoseSignal, controls, manualLookUntil, onCameraPose }: Pick<SceneProps, "showTrade" | "previewTarget" | "snapshot" | "experience" | "cameraInput" | "frameSignal" | "resetSignal" | "venueFocus" | "restorePose" | "restorePoseSignal" | "onCameraPose"> & { controls: React.RefObject<any>; manualLookUntil: React.MutableRefObject<number> }) {
   const { camera, size } = useThree();
-  const marketView = useRef<{ aspect: number; position: THREE.Vector3; target: THREE.Vector3; zoom: number } | undefined>(undefined);
+  const temporaryView = useRef<{ aspect: number; position: THREE.Vector3; target: THREE.Vector3; zoom: number } | undefined>(undefined);
   const lastVenueFrame = useRef<string | undefined>(undefined);
   const automaticSurvey = useRef<{ aspect: number; lastInteraction: number } | undefined>(undefined);
   const lastFrameSignal = useRef(frameSignal);
@@ -172,16 +172,19 @@ function CameraController({ showTrade, snapshot, experience, cameraInput, frameS
       orbit?.target.copy(focus);
       return;
     }
-    // The ledger owns a temporary wide view. Refit after its panel resizes
-    // the canvas, then allow the user to pan and zoom until it closes.
-    if (showTrade && experience.controlledResidentId === null && experience.carriedResidentId === null) {
-      if (marketView.current?.aspect !== aspect) {
-        marketView.current ??= { aspect, position: camera.position.clone(), target: orbit.target.clone(), zoom: camera.zoom };
-        marketView.current.aspect = aspect;
-        const focus = new THREE.Vector3(0, 0, 3);
-        camera.position.set(0, 1, 0.15).setLength(Math.min(SURVEY_MAX_DISTANCE, framingDistance(aspect, 155, 114))).add(focus);
+    // Frame a named destination even if it's across town from the lifted citizen.
+    // Choosing again restores the original camera, as does closing the ledger.
+    const named = experience.interventionTool === "reinsert" && previewTarget?.label ? previewTarget : undefined;
+    if (named || (showTrade && experience.controlledResidentId === null && experience.carriedResidentId === null)) {
+      if (temporaryView.current?.aspect !== aspect) {
+        temporaryView.current ??= { aspect, position: camera.position.clone(), target: orbit.target.clone(), zoom: camera.zoom };
+        temporaryView.current.aspect = aspect;
+        const width = named ? 40 : 155;
+        const height = named ? 28 : 114;
+        const focus = named ? new THREE.Vector3(named.x, 0, named.z) : new THREE.Vector3(0, 0, 3);
+        camera.position.set(0, 1, 0.15).setLength(Math.min(SURVEY_MAX_DISTANCE, framingDistance(aspect, width, height))).add(focus);
         if (camera instanceof THREE.OrthographicCamera) {
-          camera.zoom = Math.min(size.width / 155, size.height / 114);
+          camera.zoom = Math.min(size.width / width, size.height / height);
           camera.updateProjectionMatrix();
         }
         orbit.target.copy(focus);
@@ -190,15 +193,15 @@ function CameraController({ showTrade, snapshot, experience, cameraInput, frameS
       }
       return;
     }
-    if (marketView.current) {
-      const { position, target, zoom } = marketView.current;
+    if (temporaryView.current) {
+      const { position, target, zoom } = temporaryView.current;
       camera.position.copy(position);
       camera.zoom = zoom;
       camera.updateProjectionMatrix();
       orbit.target.copy(target);
       camera.lookAt(target);
       orbit.update();
-      marketView.current = undefined;
+      temporaryView.current = undefined;
     }
     const survey = () => {
       const { x, y, z } = SURVEY_CAMERA_POSITION;
@@ -1029,7 +1032,7 @@ function Scene(props: SceneProps) {
         <TargetPreviewMarker point={props.previewTarget} />
         {props.experience.interventionTool === "reinsert" && (
           <Html center position={[props.previewTarget.x, 0.3, props.previewTarget.z]} zIndexRange={[6, 4]} style={{ pointerEvents: "none" }}>
-            <span className="map-folio">Marked spot</span>
+            <span className="map-folio">{props.previewTarget.label ?? "Marked spot"}</span>
           </Html>
         )}
       </>}
@@ -1075,6 +1078,7 @@ function Scene(props: SceneProps) {
       />
       <CameraController
         showTrade={props.showTrade}
+        previewTarget={props.previewTarget}
         snapshot={props.snapshot}
         experience={props.experience}
         cameraInput={props.cameraInput}

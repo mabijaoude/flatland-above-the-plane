@@ -24,7 +24,7 @@ Soren Abbott leaves the Printworks with five sheets for the Clinic. You can see 
 
 People now work staggered shifts, visit other institutions, stop for lunch and talk when they meet. Stock affects prices. A citizen may buy a meal, take food to the garden, or spend a break looking for company. The wages and prices in pence are invented for this experiment. The [historical context](#the-book-and-its-society) explains how the town relates to Abbott’s satire.
 
-**Find citizen** filters by movement, deliveries and waiting. **Menu** groups town actions and saves, **View & pace** holds the camera and clock, and **Library** brings together the book, guided visit and dimensional experiments. Press **P** to pause and **L** for the ledger. Desktop placement again lets you mark a spot and press **Enter** to confirm. You can land at an entrance, inside a building, or in a public place.
+**Find citizen** filters by movement, deliveries and waiting. **Menu** groups town actions and saves, **View & pace** holds the camera and clock, and **Library** brings together the book, guided visit and dimensional experiments. Press **P** to pause and **L** for the ledger. On desktop, **Choose exact spot** restores the original named-location preview and extends it to points you mark yourself. Press **Enter** to confirm. You can land just inside a doorway, in a free interior space, or in a public place.
 
 [See the comparison with earlier releases, phone screenshots and controls](docs/MARKET-DAY.md). Existing local towns gain accounts when opened.
 
