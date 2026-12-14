@@ -160,6 +160,9 @@
   .index-page { padding-inline: 10px; }
 }
 
+/* Keep secondary status items on one line. When space is tight, hide the
+   whole trailing item before it can run under the book controls. */
+.app-shell .brand-copy-desktop { flex-wrap: wrap; max-height: 1rem; overflow: hidden; }
 .app-shell .brand-copy-desktop > span { flex-shrink: 0; max-width: none; }
 .app-shell .brand-copy-desktop .masthead-status-context:has(~ .masthead-save-state.is-dirty) { display: none; }
 @media (max-width: 1399px) {

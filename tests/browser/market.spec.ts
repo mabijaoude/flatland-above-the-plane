@@ -82,9 +82,17 @@ test("review, change and confirm a precise point, then land at a named entrance"
   await expect(page.getByText(/Soren Abbott has returned/)).toBeVisible();
   await button(page, "Find citizen").click();
   await button(page, "Pick up Opal Pike").click();
+  await page.getByRole("button", { name: /Choose exact spot/ }).click();
+  await destination.selectOption({ label: "East Garden" });
+  await expect(page.getByText("East Garden selected.")).toBeVisible();
+  await button(page, "Choose again").click();
   await destination.selectOption({ label: "House 12 entrance" });
-  await button(page, "Place at House 12 entrance").click();
+  await expect(page.getByText("House 12 entrance selected.")).toBeVisible();
+  await page.keyboard.press("Enter");
   await expect(page.getByText(/Opal Pike has returned/)).toBeVisible();
+  await button(page, "Buildings").click();
+  await page.getByLabel("Choose building").selectOption({ label: "House 12" });
+  await expect(button(page, "Follow Opal Pike")).toBeVisible();
 });
 
 for (const viewport of [{ width: 360, height: 740 }, { width: 844, height: 390 }]) {

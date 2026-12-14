@@ -133,7 +133,7 @@ export default function App() {
   const [restorePoseSignal, setRestorePoseSignal] = useState(0);
   const [restorePose, setRestorePose] = useState<CameraPoseSave>();
   const [venueFocus, setVenueFocus] = useState<{ center: Vec2; signal: number }>();
-  const [landingPoint, setLandingPoint] = useState<Vec2>();
+  const [landingPoint, setLandingPoint] = useState<Vec2 & { label?: string }>();
   const [discovery, setDiscovery] = useState(false);
   const [destination, setDestination] = useState("");
   const pendingInterior = useRef<Venue | undefined>(undefined);
@@ -679,7 +679,7 @@ export default function App() {
     setDropPending(true);
     if (releaseTo) setReleaseAfterDrop({ residentId: carriedId, to: releaseTo });
     pendingInterior.current = venue;
-    client.send({ type: "drop", residentId: carriedId, target, venueId: venue?.id, reducedMotion });
+    client.send({ type: "drop", residentId: carriedId, target: target && { x: target.x, z: target.z }, venueId: venue?.id, reducedMotion });
     dispatch({ type: "set-tool", tool: "none" });
   }, [carriedId, client, fallInProgress, reducedMotion]);
 
@@ -1112,17 +1112,25 @@ export default function App() {
     ?? world.buildings.find(item => item.id === world.sealedRoomId)!;
   const publicTarget = world.publicPlaces.find(item => destination === "place-" + item.id);
   const entranceTarget = world.buildings.find(item => destination === "door-" + item.id);
-  const target = entranceTarget?.entrance.outsideStage ?? publicTarget?.center;
+  const target = entranceTarget?.entrance.insideStage ?? publicTarget?.center;
   const landingIssue = landingPoint && carriedId !== null
     ? previewLandingIssue(world, residents, snapshot, carriedId, landingPoint) : undefined;
   const namedPlacement = carriedId !== null && !fallInProgress && (
     <div className="named-placement">
       <select aria-label="Landing destination" value={publicTarget || entranceTarget ? destination : "venue-" + venue.id}
-        onChange={event => setDestination(event.target.value)}>
+        onChange={event => {
+          const id = event.target.value;
+          const point = world.buildings.find(item => id === "door-" + item.id)?.entrance.insideStage
+            ?? world.publicPlaces.find(item => id === "place-" + item.id)?.center;
+          if (point && tool === "reinsert" && !touchControlsEnabled) {
+            setLandingPoint({ ...point, label: event.target.selectedOptions[0].text });
+            setNotice("");
+          } else setDestination(id);
+        }}>
         <optgroup label="Building interiors">
           {world.buildings.map(item => <option key={item.id} value={"venue-" + item.id}>{item.shortName} interior</option>)}
         </optgroup>
-        <optgroup label="Outside the main thresholds">
+        <optgroup label="Just inside the entrances">
           {world.buildings.map(item => <option key={item.id} value={"door-" + item.id}>{item.shortName} entrance</option>)}
         </optgroup>
         <optgroup label="Public places">
@@ -1864,8 +1872,8 @@ export default function App() {
             />
           {!touchControlsEnabled && landingPoint && tool === "reinsert" && (
             <div className="confirm-landing">
-              <span role="status">{landingIssue ?? "Landing marked on the map."}</span>
-              <button type="button" disabled={Boolean(landingIssue)} onClick={() => beginDrop(landingPoint, controlledId === carriedId ? "survey" : undefined)}>
+              <span role="status">{landingIssue ?? (landingPoint.label ? `${landingPoint.label} selected.` : "Landing marked on the map.")}</span>
+              <button type="button" autoFocus={Boolean(landingPoint.label)} disabled={Boolean(landingIssue)} onClick={() => beginDrop(landingPoint, controlledId === carriedId ? "survey" : undefined)}>
                 Place at selected spot <kbd>Enter</kbd>
               </button>
               <button type="button" onClick={() => setLandingPoint(undefined)}>Choose again</button>
