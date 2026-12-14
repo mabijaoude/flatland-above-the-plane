@@ -22,6 +22,19 @@ afterEach(() => {
 });
 
 describe("worker publication", () => {
+  it("publishes a market once, including a paused snapshot and event", async () => {
+    const { send, latest } = await worker();
+    send({ type: "initialize", seed: 1884 });
+    send({ type: "set-clock", paused: true });
+    send({ type: "ring-market" });
+    expect(latest("command-result").ok).toBe(true);
+    const current = latest("snapshot");
+    expect(current.economy?.market.day).toBe(current.day);
+    expect(latest("events").events.at(-1)?.type).toBe("trade");
+    send({ type: "ring-market" });
+    expect(latest("command-result").ok).toBe(false);
+  });
+
   it("publishes the newest events even as the retained length stays at 160, and after a load", async () => {
     const { send, latest } = await worker();
     send({ type: "initialize", seed: 1884 });

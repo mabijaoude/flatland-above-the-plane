@@ -190,13 +190,15 @@ export function BookReader({ onClose, onOpenContext, initialChapter }: BookReade
     const documentElement = frame.current?.contentDocument;
     const readerWindow = frame.current?.contentWindow;
     if (!documentElement || !readerWindow) return;
-    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+    // A chapter jump can span hundreds of pages. Commit its text anchor now
+    // so a resize or close never bookmarks an intermediate animation frame.
     if (id === "top") {
-      readerWindow.scrollTo({ top: 0, behavior });
-      return;
+      readerWindow.scrollTo({ top: 0, behavior: "instant" });
+    } else {
+      chapterTarget(documentElement, id)?.scrollIntoView({ behavior: "instant", block: "start" });
     }
-    const target = chapterTarget(documentElement, id);
-    target?.scrollIntoView({ behavior, block: "start" });
+    scrollPosition.current = readerWindow.scrollY;
+    readingAnchor.current = captureReadingAnchor(documentElement);
   };
 
   const prepareReader = () => {

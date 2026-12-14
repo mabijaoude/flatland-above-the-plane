@@ -9,6 +9,9 @@ export type PeopleDirectoryResident = Pick<
   intent: string;
   destination: string;
   state: string;
+  delivering?: boolean;
+  moving?: boolean;
+  waiting?: boolean;
   followUnavailableReason?: string;
   pickUpUnavailableReason?: string;
 };
@@ -60,6 +63,7 @@ export function PeopleDirectory({
   initialQuery = "",
   autoFocusSearch = false
 }: PeopleDirectoryProps) {
+  const [filter, setFilter] = useState<"all" | "moving" | "delivering" | "waiting">("all");
   const [query, setQuery] = useState(initialQuery);
   const searchInput = useRef<HTMLInputElement>(null);
   const componentId = useId();
@@ -69,10 +73,8 @@ export function PeopleDirectory({
   const createReasonId = `${componentId}-create-reason`;
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const filteredResidents = useMemo(
-    () => normalizedQuery
-      ? residents.filter((resident) => matchesQuery(resident, normalizedQuery))
-      : residents,
-    [normalizedQuery, residents]
+    () => residents.filter(r => (filter === "all" || r[filter]) && (!normalizedQuery || matchesQuery(r, normalizedQuery))),
+    [filter, normalizedQuery, residents]
   );
 
   return (
@@ -93,6 +95,7 @@ export function PeopleDirectory({
         )}
       </header>
 
+      <div className="people-filters">
       <label className="people-directory__search" htmlFor={searchId}>
         <span>Find a citizen</span>
         <input
@@ -107,9 +110,16 @@ export function PeopleDirectory({
           onChange={(event) => setQuery(event.target.value)}
         />
       </label>
+      <div className="index-tabs" role="group" aria-label="Filter citizens">
+        {(["all", "moving", "delivering", "waiting"] as const).map((id, i) =>
+          <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
+            {["All", "Moving", "Deliveries", "Waiting"][i]}
+          </button>)}
+      </div>
+      </div>
 
       <p className="people-directory__summary" role="status" aria-live="polite" aria-atomic="true">
-        {resultLabel(filteredResidents.length, residents.length, Boolean(normalizedQuery))}
+        {resultLabel(filteredResidents.length, residents.length, Boolean(normalizedQuery) || filter !== "all")}
       </p>
 
       {filteredResidents.length > 0 ? (
@@ -157,7 +167,7 @@ export function PeopleDirectory({
                       <dd>{resident.intent}</dd>
                     </div>
                     <div className="people-directory__destination">
-                      <dt>Going to</dt>
+                      <dt>{resident.state === "arrived" ? "At" : "Going to"}</dt>
                       <dd>{resident.destination}</dd>
                     </div>
                     <div className="people-directory__state">
@@ -176,6 +186,7 @@ export function PeopleDirectory({
                     </button>
                     <button
                       type="button"
+                      className="is-primary"
                       aria-label={`${isFollowed ? "Stop following" : "Follow"} ${resident.name}`}
                       aria-pressed={isFollowed}
                       aria-disabled={Boolean(resident.followUnavailableReason) || undefined}
@@ -188,7 +199,6 @@ export function PeopleDirectory({
                     </button>
                     <button
                       type="button"
-                      className="is-primary"
                       aria-label={`Pick up ${resident.name}`}
                       aria-disabled={Boolean(resident.pickUpUnavailableReason) || undefined}
                       aria-describedby={resident.pickUpUnavailableReason ? pickUpReasonId : undefined}
@@ -217,8 +227,8 @@ export function PeopleDirectory({
         </ol>
       ) : (
         <div id={resultsId} className="people-directory__empty">
-          <p>No one matches “{query.trim()}”.</p>
-          <button type="button" onClick={() => { setQuery(""); searchInput.current?.focus(); }}>Clear search</button>
+          <p>{query.trim() ? `No one matches “${query.trim()}”.` : "No citizens in this group right now."}</p>
+          <button type="button" onClick={() => { setQuery(""); setFilter("all"); searchInput.current?.focus(); }}>Clear search</button>
         </div>
       )}
 

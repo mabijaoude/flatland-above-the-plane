@@ -63,6 +63,24 @@ describe("town storage", () => {
     expect(await loadWorld()).toEqual({ kind: "v3", save });
   });
 
+  it("accepts pre-ledger V3 towns and protects malformed ledgers from overwrite", async () => {
+    const save = town();
+    const ledger = save.simulation.economy!;
+    delete save.simulation.economy;
+    storage([save]);
+    expect(await loadWorld()).toEqual({ kind: "v3", save });
+    for (const patch of [
+      { accounts: ledger.accounts.slice(1) }, { meals: -1 }, { readers: [] },
+      { market: { ...ledger.market, vendor: 300 } },
+      ...[{ pence: NaN }, { pantry: 400 }, { parcel: { kind: "print", target: 999, units: 1 } }].map(change =>
+        ({ accounts: [{ ...ledger.accounts[0], ...change }, ...ledger.accounts.slice(1)] }))
+    ]) {
+      const { store } = storage([{ ...save, simulation: { ...save.simulation, economy: { ...ledger, ...patch } } }]);
+      expect(await loadWorld()).toEqual({ kind: "legacy" });
+      expect(store.put).not.toHaveBeenCalled();
+    }
+  });
+
   it("accepts earlier camera modes and leaves repairable V2 geometry to the simulation", async () => {
     const newer = town();
     const save: FlatworldSaveV2 = {

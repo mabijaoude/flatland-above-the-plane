@@ -1,7 +1,8 @@
-import { forwardRef } from "react";
+import { forwardRef, useState } from "react";
 import {
   BookOpenText,
   Compass,
+  BookMarked, ChartNoAxesCombined, Layers, Orbit, UserRoundPlus, X,
   Eye,
   Frame,
   HelpCircle,
@@ -16,12 +17,7 @@ import {
 } from "lucide-react";
 import type { CameraMode, ExperienceMode, QualityPreference } from "../types";
 
-export const TOWN_MENU_SECTION_TITLES = [
-  "Save & restore",
-  "View & pace",
-  "Explore",
-  "Help & information"
-] as const;
+export const TOWN_MENU_SECTION_TITLES = ["Town", "View & pace", "Library"] as const;
 
 type TownMenuProps = {
   open: boolean;
@@ -46,6 +42,11 @@ type TownMenuProps = {
   onTogglePaused: () => void;
   onSetTimeScale: (value: number) => void;
   onSetQuality: (quality: QualityPreference) => void;
+  onOpenMarket: () => void;
+  onCreate: () => void;
+  onOpenStudy: () => void;
+  onOpenBook: () => void;
+  onExperiment: () => void;
   onOpenGazette: () => void;
   onReplayGuidedVisit: () => void;
   onSave: () => void;
@@ -85,6 +86,11 @@ export const TownMenu = forwardRef<HTMLElement, TownMenuProps>(function TownMenu
   onTogglePaused,
   onSetTimeScale,
   onSetQuality,
+  onOpenMarket,
+  onCreate,
+  onOpenStudy,
+  onOpenBook,
+  onExperiment,
   onOpenGazette,
   onReplayGuidedVisit,
   onSave,
@@ -93,6 +99,7 @@ export const TownMenu = forwardRef<HTMLElement, TownMenuProps>(function TownMenu
   onOpenHelp,
   onOpenAbout
 }, ref) {
+  const [page, setPage] = useState(0);
   const savedTime = savedTimeLabel(savedAt);
   const saveStatus = storageProtected ? "Autosave off" : saveDirty
     ? "Unsaved changes"
@@ -104,100 +111,79 @@ export const TownMenu = forwardRef<HTMLElement, TownMenuProps>(function TownMenu
     onClose();
   };
 
+  if (!open || introActive) return null;
+  const busy = controlled || carrying;
+  const reason = carrying ? "Place your citizen first" : controlled ? "Stop control first" : "";
   return (
-    <footer
-      ref={ref}
-      id="town-controls"
-      className={`world-controls ${open ? "is-open" : ""} ${introActive ? "is-intro" : ""} ${hasSidePanel ? "has-side-panel" : ""}`}
-      aria-labelledby="town-menu-title"
-      inert={introActive}
-    >
-      <div className="town-controls-heading">
+    <aside ref={ref} id="town-controls" className={"town-panel" + (hasSidePanel ? " alongside" : "")}
+      aria-labelledby="town-menu-title">
+      <header>
         <div><p className="eyebrow">Town menu</p><h2 id="town-menu-title">Manage Flatland</h2></div>
+        <button className="panel-x" aria-label="Dismiss town controls" onClick={onClose}><X /></button>
+      </header>
+      <nav className="index-tabs" aria-label="Town menu sections">
+        {TOWN_MENU_SECTION_TITLES.map((title, i) =>
+          <button type="button" key={title} data-town-menu-autofocus={page === i || undefined}
+            aria-pressed={page === i} onClick={() => setPage(i)}>{title}</button>)}
+      </nav>
+      <div className="index-page" key={page}>
+        {page === 0 && <>
+          <div className="index-block">
+            <button aria-keyshortcuts="L" disabled={busy} onClick={onOpenMarket}><ChartNoAxesCombined />Market &amp; deliveries{busy ? <small>{reason}</small> : <kbd aria-hidden="true">L</kbd>}</button>
+            <button onClick={onOpenGazette}><BookOpenText />Town Gazette</button>
+            <button onClick={onCreate} disabled={busy}><UserRoundPlus />Create a citizen{busy && <small>{reason}</small>}</button>
+            <button aria-keyshortcuts="H" onClick={onOpenHelp}><HelpCircle />Controls &amp; shortcuts<kbd aria-hidden="true">H</kbd></button>
+          </div>
+          <div className="index-block saves">
+            <p className="eyebrow">This browser <span role="status">{saveStatus}</span></p>
+            <button className="primary" onClick={actThenClose(onSave)} disabled={storageProtected}><Save />Save current town</button>
+            <button onClick={onRecall} disabled={!savedAt}><History />Restore saved town<small>{savedTime || "No save yet"}</small></button>
+            <button className="danger" onClick={onStartNewTown}><RotateCcw />Start a new town</button>
+          </div>
+        </>}
+        {page === 1 && <>
+          <div className="index-block">
+            <p className="eyebrow">Town clock</p>
+            <button onClick={onTogglePaused}>{paused ? <Play /> : <Pause />}{paused ? "Resume town" : "Pause town"}<kbd aria-hidden="true">P</kbd></button>
+            <div className="index-tabs" role="group" aria-label="Town speed">
+              {[1, 4, 8, 16].map(n => <button key={n} aria-pressed={n === timeScale} disabled={controlled}
+                onClick={() => onSetTimeScale(n)}>{n}×</button>)}
+            </div>
+            {controlled && <p className="index-caption">The clock stays at 1× during direct control.</p>}
+          </div>
+          <div className="index-block">
+            <p className="eyebrow">Camera</p>
+            {mode === "explore" && <>
+              <button onClick={actThenClose(onFrameTown)}><Frame />Frame town</button>
+              <button onClick={actThenClose(onToggleProjection)}><Map />{projection === "perspective" ? "Map view" : "Perspective"}<kbd aria-hidden="true">O</kbd></button>
+            </>}
+            {controlled && !carrying &&
+              <button onClick={actThenClose(() => onSetCamera(camera === "overhead" ? "chase" : "overhead"))}>
+                <Eye />{camera === "overhead" ? "Chase view" : "Overhead"}<kbd aria-hidden="true">F</kbd>
+              </button>}
+            {nativeViewAvailable && !carrying &&
+              <button onClick={actThenClose(() => onSetCamera(camera === "native" ? (controlled ? "chase" : "follow") : "native"))}>
+                <ScanLine />{camera === "native" ? "Leave native" : "Native vision"}<kbd aria-hidden="true">V</kbd>
+              </button>}
+            <label>Visual detail<select value={quality} onChange={event => onSetQuality(event.target.value as QualityPreference)}>
+              <option value="auto">Auto</option><option value="cinematic">Cinematic</option><option value="balanced">Balanced</option><option value="lite">Lite</option>
+            </select></label>
+          </div>
+        </>}
+        {page === 2 && <>
+          <div className="index-block">
+            <p className="eyebrow">Try an experiment</p>
+            <button onClick={onReplayGuidedVisit} disabled={busy}><Compass />Guided visit<small>{reason || "90 seconds"}</small></button>
+            <button onClick={onExperiment}><Layers />Try the Closed Room</button>
+            <button onClick={onOpenStudy}><Orbit />The 4D analogy</button>
+          </div>
+          <div className="index-block">
+            <p className="eyebrow">Edwin A. Abbott · 1884</p>
+            <button onClick={onOpenBook}><BookMarked />Read the book</button>
+            <button onClick={onOpenAbout}><Info />Source &amp; context</button>
+          </div>
+        </>}
       </div>
-
-      <div className="town-menu-sections">
-        <section className="town-menu-section town-menu-section--state" aria-labelledby="town-menu-state-title">
-          <div className="town-menu-section-heading">
-            <h3 id="town-menu-state-title">{TOWN_MENU_SECTION_TITLES[0]}</h3>
-            <span className={`town-save-status ${saveDirty ? "is-dirty" : ""}`} role="status">{saveStatus}</span>
-          </div>
-          <div className="town-menu-action-grid town-menu-save-actions">
-            <button type="button" className="town-menu-action is-primary" data-town-menu-autofocus onClick={actThenClose(onSave)}>
-              <Save aria-hidden="true" />
-              <span><strong>Save current town</strong><small>Keep this town in your browser</small></span>
-            </button>
-            <button type="button" className="town-menu-action" onClick={onRecall} disabled={!savedAt}>
-              <History aria-hidden="true" />
-              <span><strong>Restore saved town</strong><small>{savedAt ? "Return to the last save" : "No save available"}</small></span>
-            </button>
-          </div>
-          <button type="button" className="town-menu-action town-menu-new-town is-danger" onClick={onStartNewTown}>
-            <RotateCcw aria-hidden="true" />
-            <span><strong>Start a new town</strong><small>Clear this browser's saved town</small></span>
-          </button>
-        </section>
-
-        <section className="town-menu-section" aria-labelledby="town-menu-view-title">
-          <div className="town-menu-section-heading">
-            <h3 id="town-menu-view-title">{TOWN_MENU_SECTION_TITLES[1]}</h3>
-          </div>
-          <div className="town-menu-action-grid town-menu-view-actions">
-            {mode === "explore" && (
-              <button type="button" className="town-menu-action is-compact" onClick={actThenClose(onFrameTown)}>
-                <Frame aria-hidden="true" /><span><strong>Frame town</strong><small>Overview</small></span>
-              </button>
-            )}
-            {mode === "explore" && (
-              <button type="button" className="town-menu-action is-compact" onClick={actThenClose(onToggleProjection)}>
-                <Map aria-hidden="true" /><span><strong>{projection === "perspective" ? "Map view" : "Perspective"}</strong><small>{projection === "perspective" ? "Orthographic" : "Angled view"}</small></span>
-              </button>
-            )}
-            {controlled && !carrying && (
-              <button type="button" className="town-menu-action is-compact" onClick={actThenClose(() => onSetCamera(camera === "overhead" ? "chase" : "overhead"))}>
-                <Eye aria-hidden="true" /><span><strong>{camera === "overhead" ? "Chase view" : "Overhead"}</strong><small>Citizen camera</small></span>
-              </button>
-            )}
-            {nativeViewAvailable && !carrying && (
-              <button type="button" className="town-menu-action is-compact" onClick={actThenClose(() => onSetCamera(camera === "native" ? (controlled ? "chase" : "follow") : "native"))}>
-                <ScanLine aria-hidden="true" /><span><strong>{camera === "native" ? "Leave native" : "Native vision"}</strong><small>Flatlander's view</small></span>
-              </button>
-            )}
-            <button type="button" className="town-menu-action is-compact" onClick={onTogglePaused}>
-              {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
-              <span><strong>{paused ? "Resume town" : "Pause town"}</strong><small>{paused ? "Restart routines" : "Hold routines"}</small></span>
-            </button>
-          </div>
-          <div className="town-menu-settings">
-            <label><span>Town speed</span><select disabled={controlled} value={timeScale} onChange={(event) => onSetTimeScale(Number(event.target.value))}><option value={1}>{"1\u00d7"}</option><option value={4}>{"4\u00d7"}</option><option value={8}>{"8\u00d7"}</option><option value={16}>{"16\u00d7"}</option></select></label>
-            <label><span>Visual detail</span><select value={quality} onChange={(event) => onSetQuality(event.target.value as QualityPreference)}><option value="auto">Auto</option><option value="cinematic">Cinematic</option><option value="balanced">Balanced</option><option value="lite">Lite</option></select></label>
-          </div>
-        </section>
-
-        <section className="town-menu-section" aria-labelledby="town-menu-explore-title">
-          <div className="town-menu-section-heading">
-            <h3 id="town-menu-explore-title">{TOWN_MENU_SECTION_TITLES[2]}</h3>
-          </div>
-          <div className="town-menu-action-grid">
-            <button type="button" className="town-menu-action is-compact" onClick={onOpenGazette}>
-              <BookOpenText aria-hidden="true" /><span><strong>Town Gazette</strong><small>Recent events</small></span>
-            </button>
-            <button type="button" className="town-menu-action is-compact" disabled={controlled || carrying} onClick={onReplayGuidedVisit}>
-              <Compass aria-hidden="true" /><span><strong>Guided visit</strong><small>{carrying ? "Place citizen first" : controlled ? "Stop control first" : "Replay the tour"}</small></span>
-            </button>
-          </div>
-        </section>
-
-        <section className="town-menu-section town-menu-section--information" aria-labelledby="town-menu-information-title">
-          <div className="town-menu-section-heading">
-            <h3 id="town-menu-information-title">{TOWN_MENU_SECTION_TITLES[3]}</h3>
-          </div>
-          <div className="town-menu-information-actions">
-            <button type="button" className="town-menu-information-action" onClick={onOpenHelp}><HelpCircle aria-hidden="true" /><span>Controls & shortcuts</span></button>
-            <button type="button" className="town-menu-information-action" onClick={onOpenAbout}><Info aria-hidden="true" /><span>Source & context</span></button>
-          </div>
-        </section>
-      </div>
-    </footer>
+    </aside>
   );
 });

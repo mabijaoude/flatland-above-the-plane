@@ -118,7 +118,8 @@ function makeAnchors(
     }
   }
   if (kind === "home") {
-    points.slice(0, 3).forEach((position, index) => anchors.push({ id: `${id}-home-${index}`, kind: "home", position, facing }));
+    // Keep both housemates clear of the doorway and its approach.
+    [points[8], points[11], points[4]].forEach((position, index) => anchors.push({ id: `${id}-home-${index}`, kind: "home", position, facing }));
   } else {
     points.slice(0, staffCapacity).forEach((position, index) => anchors.push({ id: `${id}-staff-${index}`, kind: "staff", position, facing }));
     points.slice(staffCapacity, staffCapacity + visitorCapacity).forEach((position, index) => anchors.push({ id: `${id}-visitor-${index}`, kind: "visitor", position, facing }));

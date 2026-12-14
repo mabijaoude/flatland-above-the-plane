@@ -2,13 +2,31 @@
 
 **Can you get someone out of a room without opening the door?**
 
-[Play Flatland](https://flatland.codefactory.synology.me/) · [What changed in v2.0.0](#the-astra-63-update) · [Why Flatland?](#why-flatland) · [Run locally](#run-locally) · [Contribute](#contributing-and-security)
+[Play Flatland](https://flatland.codefactory.synology.me/) · [Market Day in v2.1](#market-day-in-v21) · [The Astra 6.3 update](#the-astra-63-update) · [Why Flatland?](#why-flatland) · [Run locally](#run-locally) · [Contribute](#contributing-and-security)
 
 [![Flatland's illustrated title page. The Sphere hangs above the town, beside the choices to explore freely or try the Closed Room.](docs/images/v2-title.jpg)](https://flatland.codefactory.synology.me/)
 
 Draw a square on paper. Imagine living inside it, with no way to move off the page. Every route out crosses a line. Now imagine a hand lifting you off the paper and setting you down outside. What would someone watching from inside the square have seen?
 
 *Flatland: Above the Plane* lets you try that experiment in a town of moving geometric citizens. It grew out of Edwin A. Abbott’s 1884 novella *Flatland: A Romance of Many Dimensions*. The question that keeps us coming back is the one the Square asks his teacher. **What if we’re the ones missing a direction?**
+
+## Market Day in v2.1
+
+Soren Abbott leaves the Printworks with five sheets for the Clinic. You can see both ends of the trip from above. Soren can only get there through a connected sequence of streets and doorways. **Seal the Clinic before he arrives. Where do the sheets go?**
+
+[![The town ledger beside the atlas. A rust route carries printed sheets to the Clinic and a green route carries provisions to the Tea Room.](docs/images/v2.1-ledger.jpg)](docs/images/v2.1-ledger.jpg)
+
+1. Choose **Explore freely → Market**. On a fresh morning, follow Soren or Dorian. The dashed line shows the route left to walk. Switch to **Native vision** to see what the citizen can see.
+2. Open **Buildings → Clinic → Seal south**. The Clinic’s stock stays put. Soren keeps the sheets and earns his delivery fee only when he reaches the destination. Undo the edit to let him finish.
+3. Ring the **market bell** between 07:00 and 18:00. A grocer heads for Abbott Square. Neighbours with room in their pantries arrive at different times for penny groceries. The first customer may have to wait for the grocer.
+
+[![Soren passes the School with printed sheets. His panel shows his purse, packed food, route progress and actions.](docs/images/v2.1-follow.jpg)](docs/images/v2.1-follow.jpg)
+
+People now work staggered shifts, visit other institutions, stop for lunch and talk when they meet. Stock affects prices. A citizen may buy a meal, take food to the garden, or spend a break looking for company. The wages and prices in pence are invented for this experiment. The [historical context](#the-book-and-its-society) explains how the town relates to Abbott’s satire.
+
+**Find citizen** filters by movement, deliveries and waiting. **Menu** groups town actions and saves, **View & pace** holds the camera and clock, and **Library** brings together the book, guided visit and dimensional experiments. Press **P** to pause and **L** for the ledger. Desktop placement again lets you mark a spot and press **Enter** to confirm. You can land at an entrance, inside a building, or in a public place.
+
+[See the comparison with earlier releases, phone screenshots and controls](docs/MARKET-DAY.md). Existing local towns gain accounts when opened.
 
 ## The Astra 6.3 update
 
@@ -126,7 +144,8 @@ Inside the application, **Source and context** opens a dedicated explanation of 
 - React 19, TypeScript, Vite, Three.js, React Three Fiber, and Drei
 - Deterministic 30 Hz simulation in a Web Worker
 - Local A* navigation over editable region topology
-- Spatial-hash avoidance and explicit AI/player control transitions
+- Neighbour avoidance, doorway queues, shifts, inventories and two-stage deliveries
+- Explicit transitions between autonomous movement and player control
 - Two-dimensional collision and intervention rules independent of the 3D camera
 - Versioned browser-local persistence
 - Procedural atlas and citizen markings, with the original Blender material library retained in the repository

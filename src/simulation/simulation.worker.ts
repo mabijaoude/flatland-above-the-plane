@@ -26,6 +26,7 @@ function snapshot() {
     stride: current.stride,
     residentCount: current.residentCount,
     telemetry: current.telemetry,
+    economy: current.economy,
     buffer: current.data.buffer as ArrayBuffer
   }, [current.data.buffer as ArrayBuffer]);
 }
@@ -161,6 +162,12 @@ scope.onmessage = ({ data: command }: MessageEvent<SimCommand>) => {
       if (response.ok) {
         post({ type: "world-changed", world: simulation.world });
       }
+      publishMutation(response);
+      break;
+    }
+    case "ring-market": {
+      const response = simulation.ringMarket();
+      result(command.type, response);
       publishMutation(response);
       break;
     }

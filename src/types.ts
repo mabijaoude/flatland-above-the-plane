@@ -1,3 +1,5 @@
+import type { Economy } from "./simulation/economy";
+
 export type Vec2 = { x: number; z: number };
 
 export type ResidentMotionState =
@@ -184,6 +186,7 @@ export type ResidentMemory = {
 };
 
 export type ResidentTelemetry = {
+  deliveryRoute?: Vec2[];
   residentId: number;
   action: ResidentAction;
   goal: GoalKind;
@@ -214,6 +217,7 @@ export type ExperimentStatus = {
 };
 
 export type RenderSnapshot = {
+  economy?: Economy;
   experiment?: ExperimentStatus;
   tick: number;
   timeMinutes: number;
@@ -229,7 +233,7 @@ export type SimEvent = {
   tick: number;
   day?: number;
   timeMinutes?: number;
-  type: "world" | "activity" | "arrival" | "encounter" | "dimensional" | "intervention" | "route";
+  type: "world" | "trade" | "activity" | "arrival" | "encounter" | "dimensional" | "intervention" | "route";
   summary: string;
   actors: number[];
   position?: Vec2;
@@ -244,6 +248,8 @@ export type ResidentProfile = {
 };
 
 export type SavedResidentV2 = ResidentStatic & {
+  routeWorkerStop?: number;
+  lastConversationDay?: number;
   position: Vec2;
   rotation: number;
   altitude: number;
@@ -275,6 +281,7 @@ export type WorldSaveV2 = {
 };
 
 export type WorldSaveV3 = {
+  economy?: Economy;
   version: 3;
   generatorVersion: 3;
   seed: number;
@@ -368,6 +375,7 @@ export type SimCommand =
   | { type: "seal-at"; target: Vec2 }
   | { type: "reset-plane" }
   | { type: "undo-intervention" }
+  | { type: "ring-market" }
   | { type: "set-clock"; paused?: boolean; timeScale?: number }
   | { type: "request-save"; requestId: number }
   | { type: "load-save"; save: WorldSaveV2 | WorldSaveV3 };

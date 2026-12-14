@@ -9,5 +9,6 @@ import "./styles.css";
 import { AnalyticsChoices } from "./components/AnalyticsChoices";
 import App from "./App";
 import "./components/town.css";
+import "./components/ledger.css";
 
 createRoot(document.getElementById("root")!).render(<AnalyticsChoices><App /></AnalyticsChoices>);
