@@ -4,6 +4,20 @@
 
 When the town is moving, it is easy to forget how little of it one citizen can see. Follow a courier in the atlas, then look along the plane through their eyes. A building you can see from above may be completely hidden behind a wall from the street.
 
+## Try the expansion
+
+Soren Abbott leaves the Printworks with five sheets for the Clinic. You can see both ends of the trip from above. Soren can only get there through a connected sequence of streets and doorways. **Seal the Clinic before he arrives. Where do the sheets go?**
+
+1. In a fresh town, choose **Explore freely → Market → Follow Soren Abbott**. The dashed line shows the route left to walk. Switch to **Native vision** to see what Soren can see.
+2. Open **Buildings → Clinic → Seal south**. The Clinic’s stock stays put. Soren keeps the sheets and earns his delivery fee only when he reaches the destination. Undo the edit to let him finish.
+3. Ring the **market bell** between 07:00 and 18:00. A grocer heads for Abbott Square. Neighbours with room in their pantries arrive at different times for penny groceries. The first customer may have to wait for the grocer.
+
+[![Soren passes the School with printed sheets. His panel shows his purse, packed food, route progress and actions.](images/v2.1-follow.jpg)](images/v2.1-follow.jpg)
+
+People now work staggered shifts, visit other institutions, stop for lunch and talk when they meet. Stock affects prices. A citizen may buy a meal, take food to the garden, or spend a break looking for company. The wages and prices in pence are invented for this experiment. The [historical context](../README.md#the-book-and-its-society) explains how the town relates to Abbott’s satire.
+
+**Find citizen** filters by movement, deliveries and waiting. **Menu** groups town actions and saves, **View & pace** holds the camera and clock, and **Library** brings together the book, guided visit and dimensional experiments. Press **P** to pause and **L** for the ledger. On desktop, **Choose exact spot** restores the original named-location preview and extends it to points you mark yourself. Press **Enter** to confirm. You can land just inside a doorway, in a free interior space, or in a public place.
+
 ## What changed after playing both versions
 
 The comparison used a local dev copy of [v0.2.0](https://github.com/mabijaoude/flatland-above-the-plane/releases/tag/v0.2.0) beside the deployed [v2.0.0](https://github.com/mabijaoude/flatland-above-the-plane/releases/tag/v2.0.0) in separate browser profiles. The same tasks included finding Soren, following him into Native vision, lifting him, choosing a landing, walking as Opal and editing boundaries.

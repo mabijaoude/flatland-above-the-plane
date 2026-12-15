@@ -1,75 +1,50 @@
 # Flatland: Above the Plane
 
-**Can you get someone out of a room without opening the door?**
+**If you can lift a Flatlander out of a sealed room, who could lift you out of yours?**
 
-[Play Flatland](https://flatland.codefactory.synology.me/) · [Market Day in v2.1](#market-day-in-v21) · [The Astra 6.3 update](#the-astra-63-update) · [Why Flatland?](#why-flatland) · [Run locally](#run-locally) · [Contribute](#contributing-and-security)
+*Flatland: Above the Plane* is an interactive adaptation of Edwin A. Abbott’s 1884 novella *Flatland: A Romance of Many Dimensions*. Its narrator, A Square, lives in two dimensions. When a Sphere pulls him out of his plane, the Square can see inside the houses below. Then he asks his teacher a question. What makes the Sphere so sure that three dimensions are all there are?
+
+In the browser, you get to play the Sphere. Then you get to take the Square’s question seriously.
+
+[Play the thought experiment](https://flatland.codefactory.synology.me/) · [The 4D analogy](#the-4d-analogy) · [Victorian satire](#the-book-and-its-society) · [Release notes](CHANGELOG.md) · [Run locally](#run-locally)
 
 [![Flatland's illustrated title page. The Sphere hangs above the town, beside the choices to explore freely or try the Closed Room.](docs/images/v2-title.jpg)](https://flatland.codefactory.synology.me/)
 
-Draw a square on paper. Imagine living inside it, with no way to move off the page. Every route out crosses a line. Now imagine a hand lifting you off the paper and setting you down outside. What would someone watching from inside the square have seen?
-
-*Flatland: Above the Plane* lets you try that experiment in a town of moving geometric citizens. It grew out of Edwin A. Abbott’s 1884 novella *Flatland: A Romance of Many Dimensions*. The question that keeps us coming back is the one the Square asks his teacher. **What if we’re the ones missing a direction?**
-
-## Market Day in v2.1
-
-Soren Abbott leaves the Printworks with five sheets for the Clinic. You can see both ends of the trip from above. Soren can only get there through a connected sequence of streets and doorways. **Seal the Clinic before he arrives. Where do the sheets go?**
-
-[![The town ledger beside the atlas. A rust route carries printed sheets to the Clinic and a green route carries provisions to the Tea Room.](docs/images/v2.1-ledger.jpg)](docs/images/v2.1-ledger.jpg)
-
-1. Choose **Explore freely → Market**. On a fresh morning, follow Soren or Dorian. The dashed line shows the route left to walk. Switch to **Native vision** to see what the citizen can see.
-2. Open **Buildings → Clinic → Seal south**. The Clinic’s stock stays put. Soren keeps the sheets and earns his delivery fee only when he reaches the destination. Undo the edit to let him finish.
-3. Ring the **market bell** between 07:00 and 18:00. A grocer heads for Abbott Square. Neighbours with room in their pantries arrive at different times for penny groceries. The first customer may have to wait for the grocer.
-
-[![Soren passes the School with printed sheets. His panel shows his purse, packed food, route progress and actions.](docs/images/v2.1-follow.jpg)](docs/images/v2.1-follow.jpg)
-
-People now work staggered shifts, visit other institutions, stop for lunch and talk when they meet. Stock affects prices. A citizen may buy a meal, take food to the garden, or spend a break looking for company. The wages and prices in pence are invented for this experiment. The [historical context](#the-book-and-its-society) explains how the town relates to Abbott’s satire.
-
-**Find citizen** filters by movement, deliveries and waiting. **Menu** groups town actions and saves, **View & pace** holds the camera and clock, and **Library** brings together the book, guided visit and dimensional experiments. Press **P** to pause and **L** for the ledger. On desktop, **Choose exact spot** restores the original named-location preview and extends it to points you mark yourself. Press **Enter** to confirm. You can land just inside a doorway, in a free interior space, or in a public place.
-
-[See the comparison with earlier releases, phone screenshots and controls](docs/MARKET-DAY.md). Existing local towns gain accounts when opened.
-
-## The Astra 6.3 update
-
-The original [v0.2.0 release](https://github.com/mabijaoude/flatland-above-the-plane/releases/tag/v0.2.0) already had a living town, a way to lift its citizens and the complete illustrated book. Its tour taught you how to cut a wall and undo the change. To discover what happens when the wall stays sealed, you had to put several tools together yourself.
-
-**v2.0.0 was a quick visual and UX iteration with Astra 6.3.** The purpose is the same. The biggest change is where the experiment starts. You can now go straight from the title page to the Closed Room, see why walking fails, then watch the same citizen leave through a direction the town doesn’t have. Free exploration is still one click away.
-
-| Original experience · v0.2.0 | Updated experience · v2.0.0 |
-| --- | --- |
-| [![The original welcome dialog over the town](docs/images/v0.2.0-title.jpg)](docs/images/v0.2.0-title.jpg) | [![The new illustrated opening with a direct route to the experiment](docs/images/v2-title.jpg)](docs/images/v2-title.jpg) |
-| The welcome dialog introduced the controls. | The title page poses the question and lets you choose how to explore it. |
-| [![Original street map with an introductory panel](docs/images/v0.2.0-town.jpg)](docs/images/v0.2.0-town.jpg) | [![The new atlas shows the whole town with street names, building symbols and gaps for doorways](docs/images/v2-town.jpg)](docs/images/v2-town.jpg) |
-| The first view cropped the outer neighbourhoods. | The atlas fits the town on screen. Fine ink lines show where a wall ends and an opening begins. |
-| [![The original view of Soren lifted above the ground](docs/images/v0.2.0-lift.jpg)](docs/images/v0.2.0-lift.jpg) | [![The updated lift with a dashed projection to the plane and a named landing destination](docs/images/v2-lift.jpg)](docs/images/v2-lift.jpg) |
-| You steered Soren and chose a landing point by eye. | A dashed line connects him to the plane. Choose an exact point or send him to a named building. |
-
-The left column shows the public site just before the update. Both sets are [browser captures at the same size](docs/images/README.md). [Design notes and mobile examples](docs/REDESIGN.md) cover the changes in more detail.
-
 ## The experience
 
-### Try two ways out
+### A room in two dimensions
 
-**Keep the wall sealed.** Choose **Try the Closed Room**. Ask Soren to walk out, lift him, carry him across and lower him to the street. The simulation checks his landing and compares the walls and doorways before and after the trip. The experiment runs in a separate town, so you can leave halfway through without disturbing your save.
+[Open Flatland](https://flatland.codefactory.synology.me/) and choose **Try the Closed Room**. Soren lives on a plane. A single unbroken line surrounds him. Ask him to walk to the mark outside. Every route he can take meets the wall.
+
+**Lift Soren** into the third dimension. From above, you can follow his whole journey. To a neighbour in the plane, Soren vanishes from the room and reappears in the street. The wall stays intact. The experiment runs separately from your saved town.
 
 [![Soren is above the Closed Room. The boundary is unchanged and the town still has no planar route out.](docs/redesign/sealed-room.jpg)](docs/redesign/sealed-room.jpg)
 
-**Change the wall.** Choose **Explore freely**, pause the clock, then open **Buildings → Tea Room**. Seal the south entrance. Bring a few citizens inside, open the north wall and follow one as you resume time. This time the citizens can leave on their own. The room has changed.
+### The 4D analogy
 
-On desktop, select a citizen and press **F** to follow, **E** to pick up or **C** to take control. Press **V** while following or controlling someone to try **Native vision**. On a phone the movement pad stays under your right thumb while you choose a landing spot. There’s also a 90-second tour.
+**Now imagine you’re the one inside.** Your room has walls, a floor and a ceiling. Every direction you can point to leads to a solid surface. A visitor with a fourth spatial direction could lift you out of our three-dimensional space, carry you past the room and return you outside. That works in the model because the whole room, including its ceiling, lies in our three dimensions.
 
-### Turn the question around
-
-Move the slider in **The 4D analogy**. A Flatlander encounters a growing and shrinking circle as a sphere passes through the plane. Beside it, a sphere appears and disappears inside a sealed box. That’s the section we would see if a hypothetical four-dimensional hypersphere passed through our space.
+Choose **Explore the 4D analogy** after the rescue. Move the slider slowly. On the left, a sphere passes through a plane. Its intersection with the plane is a circle that grows, shrinks and disappears. On the right, a hypothetical four-dimensional hypersphere passes through our space. Its intersection with our space is a sphere that does the same.
 
 [![Paired cross-sections compare a sphere passing through Flatland and a hypersphere passing through ordinary space.](docs/redesign/sections.jpg)](docs/redesign/sections.jpg)
 
-Open **Historical notes** to jump to sections 17 and 19, or **Read the book** for the complete illustrated text. The reader remembers your passage and text size. There is no account or required reading.
+The visitor never changes size. Only the slice changes. **What could you infer about a visitor if you could only ever see a slice?** The slider illustrates the geometry. Whether a fourth spatial direction is physically accessible is a separate question.
 
 ## Why Flatland?
 
-Abbott gives the Square a teacher who knows what it means to see one dimension further. When the Square suggests the same limit might apply to his teacher, the Sphere refuses to follow his own argument. The reader gets to make the same mistake twice, first by looking down on the Square and then by siding with the Sphere.
+In [§17](https://www.gutenberg.org/files/97/97-h/97-h.htm#chap17), the Sphere takes an account tablet from a locked cupboard and then lifts the Square into Spaceland. Our Closed Room combines those two moments. In [§19](https://www.gutenberg.org/files/97/97-h/97-h.htm#chap19), the Square asks whether visitors might enter the Sphere’s own rooms without opening a door or window. The Sphere dismisses the very reasoning he just taught his pupil.
 
-This project takes both sides of *Flatland* seriously. The book is a mathematical thought experiment about dimensions, but it is also a satire narrated from within a rigid society organized by sex, geometric form, and inherited class. The application makes the dimensional argument playable while keeping the book's social system in its historical and critical context rather than reproducing it as the rules of the simulated town.
+Abbott was also writing a satire of Victorian society. The Square takes his society’s rules about gender and inherited rank for granted. He finds it perfectly natural that a triangle should have fewer opportunities than a square. When he discovers how little he could see of his own home, what else might he have been wrong about?
+
+Open **Historical notes** for the passages behind the experiment, or **Read the book** for the complete illustrated novella. The reader remembers your place. No account is required.
+
+### Explore the town
+
+Choose **Explore freely**. Follow a citizen into **Native vision** and notice how much of the street disappears behind the nearest wall. Return to the map and try changing the wall itself.
+
+Pause the clock, then open **Buildings → Tea Room**. Seal the south entrance. Bring a few citizens inside, open the north wall and follow one as you resume time. This time the citizens can leave on their own. The room has changed.
+
+On desktop, select a citizen and press **F** to follow, **E** to pick up or **C** to take control. Press **V** while following or controlling someone to try **Native vision**. On a phone the movement pad stays under your right thumb while you choose a landing spot. There’s also a 90-second tour.
 
 ## The mathematical roots
 
@@ -133,11 +108,40 @@ The town gives each citizen a routine and a destination. Their shape determines 
 | --- | --- | --- |
 | A world confined to a plane | Flatlanders cannot rise above or sink below their surface. | The authoritative world, collision, routes, and interventions are planar. |
 | Access to a sealed 2D space | The Sphere enters a locked cupboard and lifts the Square from the plane. | The visitor can lift a citizen across the Closed Room boundary without cutting its wall. |
-| A fourth spatial dimension | The Square argues for a further direction by analogy. | The sealed-box case is explained as a hypothetical extension, not presented as physics or simulated fact. |
+| A fourth spatial dimension | The Square argues for a further direction by analogy. | The slider compares a sphere’s circular sections with a hypothetical hypersphere’s spherical sections. |
 | Geometric social rank | Sex, occupation, status, and rights are assigned through shape and regularity. | Shape is a visual and geometric property only; it does not determine gender, intelligence, worth, rights, or occupation. |
 | Historical source | The narrator presents Flatland's institutions from inside their culture. | The original text remains available unchanged, accompanied by optional context and a clear adaptation boundary. |
 
 Inside the application, **Source and context** opens a dedicated explanation of the locked-room analogy, its 2D-to-3D demonstration, the further 4D argument, the relevant passages in sections 17 and 19, the book's social structure, and the choices made by this adaptation. It also links directly into the corresponding book chapters. The context is available without becoming a gate: readers can always open the complete historical text directly.
+
+## Updates
+
+The [release notes](CHANGELOG.md) trace the project from the [first public edition](https://github.com/mabijaoude/flatland-above-the-plane/releases/tag/v0.2.0) through the visual redesign and the town expansion.
+
+### The Astra 6.3 update
+
+The original [v0.2.0 release](https://github.com/mabijaoude/flatland-above-the-plane/releases/tag/v0.2.0) already had a living town, a way to lift its citizens and the complete illustrated book. Its tour taught you how to cut a wall and undo the change. To discover what happens when the wall stays sealed, you had to put several tools together yourself.
+
+**v2.0.0 was a quick visual and UX iteration with Astra 6.3.** The purpose is the same. The biggest change is where the experiment starts. You can now go straight from the title page to the Closed Room, see why walking fails, then watch the same citizen leave through a direction the town doesn’t have. Free exploration is still one click away.
+
+| Original experience · v0.2.0 | Updated experience · v2.0.0 |
+| --- | --- |
+| [![The original welcome dialog over the town](docs/images/v0.2.0-title.jpg)](docs/images/v0.2.0-title.jpg) | [![The new illustrated opening with a direct route to the experiment](docs/images/v2-title.jpg)](docs/images/v2-title.jpg) |
+| The welcome dialog introduced the controls. | The title page poses the question and lets you choose how to explore it. |
+| [![Original street map with an introductory panel](docs/images/v0.2.0-town.jpg)](docs/images/v0.2.0-town.jpg) | [![The new atlas shows the whole town with street names, building symbols and gaps for doorways](docs/images/v2-town.jpg)](docs/images/v2-town.jpg) |
+| The first view cropped the outer neighbourhoods. | The atlas fits the town on screen. Fine ink lines show where a wall ends and an opening begins. |
+| [![The original view of Soren lifted above the ground](docs/images/v0.2.0-lift.jpg)](docs/images/v0.2.0-lift.jpg) | [![The updated lift with a dashed projection to the plane and a named landing destination](docs/images/v2-lift.jpg)](docs/images/v2-lift.jpg) |
+| You steered Soren and chose a landing point by eye. | A dashed line connects him to the plane. Choose an exact point or send him to a named building. |
+
+The left column shows the public site just before the update. Both sets are [browser captures at the same size](docs/images/README.md). [Design notes and mobile examples](docs/REDESIGN.md) cover the changes in more detail.
+
+### Market Day in v2.1
+
+Market Day expands free exploration. Work, meals, deliveries and conversations give citizens reasons to cross town. The prices and wages are inventions for this experiment.
+
+Follow a courier in **Market**, then switch to **Native vision**. From above you can see the whole route. From within the plane even the next turn may be hidden. The [Market Day guide](docs/MARKET-DAY.md) covers the bell, deliveries, revised controls and phone layouts.
+
+[![The town ledger beside the atlas. A rust route carries printed sheets to the Clinic and a green route carries provisions to the Tea Room.](docs/images/v2.1-ledger.jpg)](docs/images/v2.1-ledger.jpg)
 
 ## Simulation and technology
 

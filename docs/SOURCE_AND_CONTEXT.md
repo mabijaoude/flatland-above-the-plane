@@ -31,6 +31,12 @@ The corresponding 4D model adds a coordinate `w`. A three-dimensional object con
 
 This depends on the barrier being confined to the lower-dimensional space. A wall that also extended through the extra direction could still block the route. The example establishes a geometric possibility under its assumptions; it does not establish that a traversable fourth spatial dimension exists in nature.
 
+## What would we see?
+
+The [4D study](../README.md#the-4d-analogy) pairs two views. A sphere passing through Flatland leaves a circular section in the plane. The Square can see only its near edge. A hypersphere passing through our space would leave a spherical section. In both cases the section grows and shrinks while the visitor’s size stays constant.
+
+The sealed room asks **where could a visitor go?** The sections ask **what could an observer tell from inside?** In [section 19](https://www.gutenberg.org/files/97/97-h/97-h.htm#chap19) the Square asks the Sphere both questions. His teacher, so confident about the limits of a Flatlander’s perception, resists applying the same argument to himself.
+
 ## The historical social material
 
 Part I depicts a hereditary hierarchy. Women are represented as lines; male rank and occupation are tied to polygon class; “irregularity” is treated as a defect; and the state uses arranged breeding, confinement, surgery, censorship, and execution to preserve its order. These are not incidental modern labels—the institutions and penalties are described directly in the text.
