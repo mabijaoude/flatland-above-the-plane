@@ -13,7 +13,7 @@ COPY scripts/check-assets.mjs ./scripts/check-assets.mjs
 
 RUN pnpm build
 
-FROM nginx:1.30.4-alpine
+FROM nginx:1.31.0-alpine
 
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 ENV NGINX_ENVSUBST_FILTER=^CONSENT_REGION_UPSTREAM$
